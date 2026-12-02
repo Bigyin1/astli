@@ -7,6 +7,125 @@ use std::process::Output;
 use crate::support::*;
 
 #[test]
+fn single_unit_compiles_a_filelist_in_order_with_one_scope() {
+    let fixture = Fixture::new("single-unit");
+    fixture.file("inc/width.svh", "`define WIDTH `BUS_WIDTH\n");
+    fixture.file("z_defines.sv", "`include \"width.svh\"\n`timescale 1us/1ns");
+    fixture.file(
+        "y_types.sv",
+        "typedef logic [`WIDTH:0] word_t;\nlocalparam int WIDTH = `WIDTH; // no final newline",
+    );
+    fixture.file(
+        "a_top.sv",
+        "module top #(parameter int W = $unit::WIDTH);\n\
+         \x20 (* astli_allow = \"unused-signal\" *) word_t waived;\n\
+         \x20 word_t observed;\n\
+         \x20 localparam int Macro = `WIDTH;\n\
+         \x20 localparam realtime Tick = 1ns;\n\
+         endmodule\n",
+    );
+    let paths = "z_defines.sv\ny_types.sv\na_top.sv\n";
+    let list = format!("+incdir+inc\n+define+BUS_WIDTH=7\n{paths}");
+    fixture.file("design.f", &list);
+    fixture.file(
+        "reversed.f",
+        "+incdir+inc\n+define+BUS_WIDTH=7\na_top.sv\nz_defines.sv\ny_types.sv\n",
+    );
+    let run = |command: &str, extra: &[&str]| {
+        driver(&fixture).args(
+            [command, "--single-unit", "-F", "design.f"]
+                .into_iter()
+                .chain(extra.iter().copied()),
+        )
+    };
+
+    let checked = run("check", &["--top", "top"]);
+    assert!(checked.status.success(), "{}", stderr(&checked));
+    let separate = driver(&fixture).args(["check", "-F", "design.f", "--diag", "short"]);
+    assert!(!separate.status.success());
+    assert!(stderr(&separate).contains("error[undefined-macro]"));
+    let reversed = driver(&fixture).args([
+        "check",
+        "--single-unit",
+        "-F",
+        "reversed.f",
+        "--diag",
+        "short",
+    ]);
+    assert!(!reversed.status.success());
+    assert!(stderr(&reversed).contains("a_top.sv:4:"));
+
+    let elab = run("elab", &["--top", "top", "--json"]);
+    assert!(elab.status.success(), "{}", stderr(&elab));
+    let design: serde_json::Value = serde_json::from_slice(&elab.stdout).unwrap();
+    assert_eq!(design["bodies"][0]["path"], "a_top.sv");
+    let params = &design["bodies"][0]["parameters"];
+    assert_eq!(params[0]["integer"], 7);
+    assert_eq!(params[1]["integer"], 7);
+    assert_eq!(params[2]["value"], "0.001");
+
+    let listed = run("files", &["--top", "top"]);
+    assert!(listed.status.success(), "{}", stderr(&listed));
+    assert_eq!(stdout(&listed), list);
+    let bundled = run("pickle", &["--expand", "--top", "top"]);
+    assert!(bundled.status.success(), "{}", stderr(&bundled));
+    let expanded = run("preprocess", &[]);
+    assert!(expanded.status.success(), "{}", stderr(&expanded));
+    assert_eq!(
+        stdout(&bundled).trim_start(),
+        stdout(&expanded).trim_start()
+    );
+    assert!(stdout(&expanded).contains("// no final newline\nmodule top"));
+    assert!(stdout(&expanded).contains("localparam int Macro = 7;"));
+    let parsed = run("parse", &["--expand", "-q"]);
+    assert!(parsed.status.success(), "{}", stderr(&parsed));
+    assert!(stdout(&parsed).starts_with("3 files, "));
+
+    let linted = run("lint", &["--deny", "unused-signal", "--diag", "short"]);
+    assert!(!linted.status.success());
+    let linted = stderr(&linted);
+    assert!(linted.contains("a_top.sv:3:"), "{linted}");
+    assert!(
+        !linted.contains("error[unused-signal]: signal `waived`"),
+        "{linted}"
+    );
+}
+
+#[test]
+fn single_unit_requires_a_filelist_and_shares_an_incomplete_declaration() {
+    let fixture = Fixture::new("single-unit-boundaries");
+    fixture.file("first.sv", "module m;");
+    fixture.file("second.sv", "endmodule\n");
+    fixture.file("design.f", "first.sv\nsecond.sv\n");
+    let checked = driver(&fixture).args(["check", "--single-unit", "-f", "design.f"]);
+    assert!(checked.status.success(), "{}", stderr(&checked));
+    let linted = driver(&fixture).args(["lint", "--single-unit", "-f", "design.f"]);
+    assert!(linted.status.success(), "{}", stderr(&linted));
+
+    let no_list = driver(&fixture).args(["check", "--single-unit", "first.sv", "second.sv"]);
+    assert!(!no_list.status.success());
+    assert!(stderr(&no_list).contains("--single-unit requires a filelist"));
+    let ordered = driver(&fixture).args(["files", "--single-unit", "-f", "design.f", "--order"]);
+    assert!(!ordered.status.success());
+    assert!(stderr(&ordered).contains("cannot use --order"));
+
+    fixture.file("first.sv", "class C; endclass\n");
+    fixture.file("second.sv", "class C; endclass\n");
+    let separate = driver(&fixture).args(["check", "-f", "design.f"]);
+    assert!(separate.status.success(), "{}", stderr(&separate));
+    let joined = driver(&fixture).args([
+        "check",
+        "--single-unit",
+        "-f",
+        "design.f",
+        "--diag",
+        "short",
+    ]);
+    assert!(!joined.status.success());
+    assert!(stderr(&joined).contains("second.sv:1:7: error[declared-twice]"));
+}
+
+#[test]
 fn check_reports_an_elaboration_error_only_where_a_top_builds_it() {
     let fixture = Fixture::new("check-elaboration-error");
     let file = fixture.file(

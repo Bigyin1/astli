@@ -34,6 +34,8 @@ astli check +incdir+include rtl/*.sv
 
 `-f` resolves a filelist's paths from the working directory, `-F` from the
 filelist's own directory.
+Use `astli check --single-unit -F design.f` when the ordered filelist
+shares macros or `$unit` declarations across files.
 
 ## Formatting
 

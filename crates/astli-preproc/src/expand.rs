@@ -203,19 +203,29 @@ impl<'f> Frame<'f> {
     }
 }
 
-/// Expands a complete file starting from `table`.
-pub(super) fn file(
+/// Expands the ordered sources of one compilation unit starting from `table`.
+pub(super) fn unit(
     origins: &mut Origins,
     lexed: &mut Lexed,
     build: &Build,
     reader: &dyn Reader,
-    file: SourceId,
+    files: &[SourceId],
     table: MacroTable,
 ) -> Expanded {
     let mut expander = Expander::new(origins, lexed, build, reader, table);
-    let tokens = expander.lex(file);
-    expander.out.reserve(tokens.len());
-    expander.expand_range(TokenSpan::new(file, 0, tokens.len() as u32), &Frame::FILE);
+    let newline = (files.len() > 1).then(|| expander.origins.add_synthesised("\n".into()));
+    for (at, &file) in files.iter().enumerate() {
+        if at > 0
+            && let Some(newline) = newline
+        {
+            // A file can end in a line comment or directive without a newline.
+            expander.push(WHITESPACE, Span::new(newline, 0, 1), None);
+        }
+        let tokens = expander.lex(file);
+        let end = tokens.len() - usize::from(at + 1 < files.len());
+        expander.out.reserve(end);
+        expander.expand_range(TokenSpan::new(file, 0, end as u32), &Frame::FILE);
+    }
     expander.finish()
 }
 

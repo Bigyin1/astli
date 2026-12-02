@@ -170,6 +170,9 @@ expanded.skipped;                           // Vec<Span>: each branch body not t
 
 The listing is the expansion's rather than the origins', so a file
 expanded twice in one session finds each run's calls in its own result.
+`Session::expand_unit(&[first, second])` runs the listed files in order
+with one macro table. Pass its expanded tokens once to `parse_expanded`
+to share the same compilation-unit scope while retaining physical spans.
 Only a call a file writes is listed: one a body or an argument writes is
 placed by the call around it, and its tokens are among that call's. The
 origins list every expansion, `Origins::expansions`, for a reader that

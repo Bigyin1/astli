@@ -284,6 +284,9 @@ pub enum Color {
 /// (`+incdir+`, `+define+`) commonly encountered in filelists.
 #[derive(Args, Default)]
 pub struct BuildArgs {
+    /// Compile the sources of a filelist together, in their listed order
+    #[usage(long)]
+    pub single_unit: bool,
     /// Add directory to the `include` search path (can be repeated)
     #[usage(short = 'I', long = "incdir")]
     pub incdir: Vec<PathBuf>,

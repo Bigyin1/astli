@@ -5,7 +5,6 @@
 //! statistics (load/lex time, the expansion if one ran, and parse time).
 
 use std::io::Write;
-use std::path::Path;
 use std::time::{Duration, Instant};
 
 use astli_parse::{parse, parse_expanded};
@@ -15,7 +14,7 @@ use usage_rs::{Args, RunWith};
 use crate::cli::{BuildArgs, Sources};
 use crate::cmd::{self, Ctx};
 use crate::error::{Error, Result};
-use crate::render::{count, duration, tree};
+use crate::render::{count, duration, plural, tree};
 use crate::session;
 use crate::sources;
 
@@ -48,18 +47,23 @@ impl RunWith<Ctx<'_>> for Parse {
 
     fn run_with(self, ctx: Ctx<'_>) -> Result {
         let Ctx { out, run } = ctx;
+        if self.build.single_unit && !self.expand {
+            return Err(Error::failed("--single-unit requires --expand for parse"));
+        }
         let resolved = sources::resolve(run, &self.sources, &self.build)?;
         let build = resolved.build();
 
         let quiet = run.args.quiet;
         let expand = self.expand;
         let started = Instant::now();
-        let outcome = cmd::each(
+        let outcome = session::each(
             out,
             &resolved.files,
+            &build,
             run,
             (!run.args.quiet).then_some(""),
-            |sink, file| one(sink, file, &build, expand, quiet),
+            self.build.single_unit,
+            |sink, opened, load| one(sink, opened, &build, expand, quiet, load),
         )?;
         let wall = started.elapsed();
 
@@ -67,7 +71,12 @@ impl RunWith<Ctx<'_>> for Parse {
             if !quiet {
                 writeln!(out)?;
             }
-            summary(out, &outcome.files(), &outcome.values, wall)?;
+            let files = if self.build.single_unit {
+                plural(resolved.files.len(), "file")
+            } else {
+                outcome.files()
+            };
+            summary(out, &files, &outcome.values, wall)?;
         }
 
         outcome.finish()
@@ -112,16 +121,12 @@ fn summary(out: &mut dyn Write, read: &str, files: &[Stats], wall: Duration) -> 
 
 fn one(
     sink: &mut cmd::Sink,
-    path: &Path,
+    mut opened: session::Opened<'_>,
     build: &Build,
     expand: bool,
     quiet: bool,
+    load: Duration,
 ) -> Result<Stats> {
-    // Reading the file and tokenizing it are measured together as load time.
-    let loaded = Instant::now();
-    let mut opened = session::open(path, build, &astli_text::Disk)?;
-    let load = loaded.elapsed();
-
     // Expanded mode parses the expansion. Raw mode runs one only to learn macro
     // arities from the build, when there is a build to learn from.
     let expanding = Instant::now();
@@ -171,7 +176,7 @@ fn one(
 
     let (nodes, leaves) = count(root);
     Ok(Stats {
-        bytes: opened.session.source(opened.file).len(),
+        bytes: opened.bytes(),
         tokens,
         nodes,
         leaves,

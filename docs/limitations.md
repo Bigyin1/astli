@@ -665,12 +665,12 @@ Past that, or 64 calls deep, its value is unknown
 
 ### `$unit` is the file's own
 
-Each file is its own compilation unit ([D17](plan.md#4-decisions)), so a
+By default each file is its own compilation unit ([D17](plan.md#4-decisions)), so a
 name declared at the top of one file is not seen from another, nor what an
 `import` there makes visible. OpenTitan's fault-injection interfaces name
 UVM's `UVM_MEDIUM` without importing `uvm_pkg`, found in its flow through
 an earlier file's import, 18 names the corpus gate counts undeclared.
-**Revisit when** one unit over all files is built.
+An ordered filelist given with `--single-unit` shares its `$unit`.
 
 ## Index
 
@@ -699,9 +699,9 @@ renames such a local name along with the declaration it shares a name with.
 
 ### A file that declares nothing is never needed
 
-`--top` drops a file of `` `define ``s alone. Each file is its own unit
+`--top` drops a file of `` `define ``s alone in the default mode. Each file is its own unit
 ([D17](plan.md#4-decisions)), so its definitions reached no other file
-anyway. **Revisit when** one compilation unit over all files is built.
+anyway. With `--single-unit`, the filelist is kept whole in its original order.
 **Where** `astli-index/src/index.rs`
 
 ## Packages

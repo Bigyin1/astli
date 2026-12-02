@@ -27,7 +27,7 @@ Used by `astli check`, `astli elab`, `astli files`, `astli pickle`, `astli build
 - An instance or a connection a macro writes counts like any other.
 
 !!! note "Separate compilation units"
-    Each file is its own compilation unit. A declaration outside any `module`, `interface` or `package` belongs to its file, and other files cannot see it.
+    By default each file is its own compilation unit. A declaration outside any `module`, `interface` or `package` belongs to its file.
 
 ## Defining a design
 
@@ -49,6 +49,24 @@ astli check -f design.f -I include -D SIM  # Combine a filelist with additional 
 - `+define+<NAME>=<VAL>` or `-D <NAME>=<VAL>` defines a macro.
 
 A filelist may name environment variables, as `$ROOT` or `${PROJ_DIR}`. One that is not set is an error.
+
+### One compilation unit
+
+```sh
+astli check --single-unit -F design.f --top soc_top
+```
+
+`--single-unit` compiles the ordered sources of a filelist together. Later
+files see earlier macro definitions, compilation-unit declarations and
+directives such as `` `timescale ``. Diagnostics point to the original files.
+Preprocessor conditional blocks close in the file in which they open.
+
+The option also works with `elab`, `lint`, `files`, `pickle`, `preprocess`,
+and `parse --expand`. A top still selects where elaboration starts, and the
+unit retains every source including files that only define macros. Use a
+nested filelist to specify an order across entries using both `-f` and `-F`.
+The fixed order rules out `--order`. With `files`, the unit is kept whole and
+`--why` requires separate units.
 
 ## Top-level modules and elaboration
 

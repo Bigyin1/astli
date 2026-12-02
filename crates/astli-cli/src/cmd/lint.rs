@@ -119,7 +119,7 @@ impl Lint {
         let at: HashMap<&Path, usize> = (plan.own.iter().enumerate())
             .map(|(at, path)| (path.as_path(), at))
             .collect();
-        let design = levels.iter().any(|it| it.needs(Layer::Design));
+        let design = plan.single_unit || levels.iter().any(|it| it.needs(Layer::Design));
         // Only a design rule reads what the tests elaborate.
         let tests = design && self.tests;
         let mut designs = Designs::of(out, &plan, &self.top, tests, &self.param, run)?;
@@ -131,7 +131,14 @@ impl Lint {
         // told as soon as the file is read; with one, it waits for the
         // design's findings.
         let trees = cmd::each(out, &plan.own, run, None, |sink, path| {
-            let mut read = Read::of(path, &levels[at[path]], !self.fix, design, run.reader())?;
+            let mut read = Read::of(
+                path,
+                &levels[at[path]],
+                !self.fix,
+                design,
+                plan.single_unit,
+                run.reader(),
+            )?;
             if !design {
                 for (origins, found) in std::mem::take(&mut read.found) {
                     sink.report.render(&origins, &found)?;
@@ -141,6 +148,10 @@ impl Lint {
         })?;
         if !design {
             return trees.finish();
+        }
+        if plan.single_unit && trees.failed > 0 {
+            let rendered = render::reports(trees.values, Read::report)?;
+            return analysis::write(out, rendered)?.finish_with(trees.failed);
         }
         // A file that could not be read is reported once, and the design
         // is linted without it.
@@ -174,6 +185,10 @@ impl Lint {
         analysis: &Analysis,
         trees: &mut [Read],
     ) -> Result {
+        if plan.single_unit {
+            self.design_unit(own, analysis, trees);
+            return Ok(());
+        }
         let tops = analysis.top_names();
         // What a compiler would not read is an error once expanded, where
         // the file as written only warns of it. The rest the expansion and
@@ -235,6 +250,72 @@ impl Lint {
         }
         Ok(())
     }
+
+    /// A compilation unit shares a design but each input still applies its
+    /// levels and waivers to diagnostics from that input and its includes.
+    fn design_unit(&self, own: &[PathBuf], analysis: &Analysis, trees: &mut [Read]) {
+        let Some((&file, origins)) = analysis.files.first().zip(analysis.origins.first()) else {
+            return;
+        };
+        let at: HashMap<&Path, usize> = own
+            .iter()
+            .map(PathBuf::as_path)
+            .enumerate()
+            .map(|(at, path)| (path, at))
+            .collect();
+        let owner = |hit: &Diagnostic| {
+            let span = origins.spelled(origins.reported_at(hit.at));
+            let root = origins.include_trace(span.src_id).last().unwrap_or(span);
+            at.get(origins.path(root.src_id)?).copied()
+        };
+
+        // Run each distinct configuration once, even when the filelist is large.
+        let mut configurations = Vec::<&Config>::new();
+        let groups: Vec<_> = trees
+            .iter()
+            .map(|tree| {
+                configurations
+                    .iter()
+                    .position(|&config| config == tree.levels)
+                    .unwrap_or_else(|| {
+                        configurations.push(tree.levels);
+                        configurations.len() - 1
+                    })
+            })
+            .collect();
+        let elaboration = &analysis.elaboration;
+        let built = (!analysis.tops.is_empty()
+            && configurations.iter().any(|it| it.needs(Layer::Built)))
+        .then(|| Built::new(elaboration, &analysis.bodies()));
+        let linter = Linter::new(elaboration, built.as_ref());
+        let mut found = vec![Vec::new(); trees.len()];
+        for hit in &analysis.parsed[0] {
+            if let Some(source) = owner(hit) {
+                found[source].push(hit.clone());
+            }
+        }
+        for (group, config) in configurations.into_iter().enumerate() {
+            let hits = linter.lint_retaining(file, origins, config, |rule, hit| {
+                let Some(source) = owner(hit) else {
+                    return false;
+                };
+                let span = origins.spelled(origins.reported_at(hit.at));
+                let waived = origins.path(span.src_id) == Some(own[source].as_path())
+                    && trees[source].waivers.covers(rule, span.start..span.end);
+                groups[source] == group && !waived
+            });
+            for hit in hits {
+                if let Some(source) = owner(&hit) {
+                    found[source].push(hit);
+                }
+            }
+        }
+        for (tree, found) in trees.iter_mut().zip(found) {
+            if !found.is_empty() {
+                tree.found.push((Arc::clone(origins), found));
+            }
+        }
+    }
 }
 
 /// Rewrites each of `files`, at the levels `levels` holds for it, with the
@@ -282,18 +363,24 @@ impl<'a> Read<'a> {
     /// findings still holding a fix are those it could not apply.
     ///
     /// What the parser kept as written, which the rules did not read, is a
-    /// warning, but with a `design`, whose expansion says it instead. The
-    /// file is read through `reader`.
+    /// warning when there is no `design`. With `single_unit`, syntax
+    /// diagnostics come from the combined parse, since a construct can span
+    /// files. The file is read through `reader`.
     fn of(
         path: &Path,
         levels: &'a Config,
         offer: bool,
         design: bool,
+        single_unit: bool,
         reader: &dyn Reader,
     ) -> Result<Read<'a>> {
         let tree = crate::session::tree(path, reader)?;
         let offer = offer && tree.diagnostics().is_empty();
-        let mut found = tree.diagnostics().to_vec();
+        let mut found = if single_unit {
+            Vec::new()
+        } else {
+            tree.diagnostics().to_vec()
+        };
         if !design {
             found.extend(tree.unparsed());
         }

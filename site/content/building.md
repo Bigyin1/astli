@@ -59,7 +59,9 @@ The simulation runs in your current directory, where a testbench finds the memor
 ```
 
 !!! note "One compilation unit"
-    Verilator reads every file of a build as one compilation unit: a macro defined in one file is still defined in the next, and a class declared at the top level of two files is declared twice. `astli check` treats each file as its own unit, so Verilator can refuse what the check accepted.
+    Verilator reads every file of a build as one compilation unit. To check a
+    design that relies on shared macros or top-level declarations, pass its
+    ordered filelist to [`astli check --single-unit`](design.md#one-compilation-unit).
 
 ## Profiles
 

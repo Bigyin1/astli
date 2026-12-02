@@ -97,9 +97,8 @@ pub fn lint(tree: &SyntaxTree, waivers: &Waivers, config: &Config) -> Vec<Diagno
     let nodes = Nodes::new(tree.root());
     run(
         config,
-        tree.origins(),
-        waivers,
         &mut found,
+        |rule, hit| !waivers.cover(rule, tree.origins(), hit.at),
         |options, severity, found| {
             if let Check::Tree(check) = options.rule.check {
                 check(&mut Cx {
@@ -158,14 +157,13 @@ pub fn fix(tree: &SyntaxTree, config: &Config) -> Option<(SyntaxTree, usize)> {
 
 /// Runs `check` for each rule `config` leaves on, given the rule with its
 /// options and the severity its level gives, and adds to `found` what it
-/// reports that `waivers` do not cover where `origins` places it; then sorts
+/// reports that `keep` accepts; then sorts
 /// `found` by place. `check` runs the rule only if it reads what the caller
 /// has.
 fn run(
     config: &Config,
-    origins: &Origins,
-    waivers: &Waivers,
     found: &mut Vec<Diagnostic>,
+    mut keep: impl FnMut(&Rule, &Diagnostic) -> bool,
     mut check: impl FnMut(Options<'_>, Severity, &mut Vec<Diagnostic>),
 ) {
     let rules = RULES.iter().zip(config.levels()).zip(config.options());
@@ -177,7 +175,7 @@ fn run(
         };
         let mut hits = Vec::new();
         check(Options { rule, values }, severity, &mut hits);
-        hits.retain(|hit| !waivers.cover(rule, origins, hit.at));
+        hits.retain(|hit| keep(rule, hit));
         found.extend(hits);
     }
     found.sort_by_key(|diagnostic| (diagnostic.at.src_id, diagnostic.at.start, diagnostic.code));
@@ -293,35 +291,44 @@ impl<'d> Linter<'d> {
         waivers: &Waivers,
         config: &Config,
     ) -> Vec<Diagnostic> {
+        self.lint_retaining(file, origins, config, |rule, hit| {
+            !waivers.cover(rule, origins, hit.at)
+        })
+    }
+
+    /// Lints a compilation unit with one configuration, returning the findings
+    /// accepted by `keep`. Use the filter to apply settings and waivers from
+    /// the original source files of a unit.
+    pub fn lint_retaining(
+        &self,
+        file: FileId,
+        origins: &Origins,
+        config: &Config,
+        keep: impl FnMut(&Rule, &Diagnostic) -> bool,
+    ) -> Vec<Diagnostic> {
         let names = self.elaboration.design().names(file);
         let accesses = &self.files[file.index()];
         let widths = (self.widths.as_ref()).map(|widths| &*widths[file.index()]);
         let mut found = Vec::new();
-        run(
-            config,
-            origins,
-            waivers,
-            &mut found,
-            |options, severity, found| {
-                let check = match options.rule.check {
-                    Check::Design(check) => check,
-                    Check::Built(check) if widths.is_some() => check,
-                    _ => return,
-                };
-                check(&mut DesignCx {
-                    linter: self,
-                    file,
-                    origins,
-                    names,
-                    accesses,
-                    elaboration: self.elaboration,
-                    widths: widths.unwrap_or_default(),
-                    options,
-                    severity,
-                    found,
-                });
-            },
-        );
+        run(config, &mut found, keep, |options, severity, found| {
+            let check = match options.rule.check {
+                Check::Design(check) => check,
+                Check::Built(check) if widths.is_some() => check,
+                _ => return,
+            };
+            check(&mut DesignCx {
+                linter: self,
+                file,
+                origins,
+                names,
+                accesses,
+                elaboration: self.elaboration,
+                widths: widths.unwrap_or_default(),
+                options,
+                severity,
+                found,
+            });
+        });
         found
     }
 }

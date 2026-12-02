@@ -62,7 +62,7 @@ A repository holding several packages, such as an SoC and its IP blocks, can mak
 
 ## Headers and compilation units
 
-Each `.sv` or `.v` file that nothing includes is a compilation unit of its own. A file that an `` `include `` names is a header, whatever its extension.
+By default, each `.sv` or `.v` file that nothing includes is a compilation unit of its own. Use an [ordered filelist](design.md#one-compilation-unit) to compile the sources together. A file that an `` `include `` names is a header, whatever its extension.
 
 ??? info "How `astli` resolves `` `include `` directives"
     For `` `include "filename" ``, `astli` searches:

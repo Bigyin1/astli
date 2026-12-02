@@ -125,12 +125,18 @@ impl<'a> Session<'a> {
     /// Fully expands `file` from the build's definitions, resolving
     /// conditionals and following `` `include `` directives.
     pub fn expand(&mut self, file: SourceId) -> Expanded {
-        expand::file(
+        self.expand_unit(&[file])
+    }
+
+    /// Expands the sources of one compilation unit in their given order,
+    /// sharing the macro table and retaining each token's source location.
+    pub fn expand_unit(&mut self, files: &[SourceId]) -> Expanded {
+        expand::unit(
             &mut self.origins,
             &mut self.lexed,
             &self.build,
             self.reader,
-            file,
+            files,
             self.defined.clone(),
         )
     }

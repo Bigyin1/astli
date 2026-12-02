@@ -5,11 +5,10 @@
 
 use std::collections::BTreeMap;
 use std::io::Write;
-use std::path::Path;
 
 use astli_preproc::{
-    Arity, Build, COMMAND_LINE, ExpandedToken, IncludePath, Input, Item, Operands, PREDEFINED,
-    TokenSpan, render,
+    Arity, COMMAND_LINE, ExpandedToken, IncludePath, Input, Item, Operands, PREDEFINED, TokenSpan,
+    render,
 };
 use usage_rs::{Args, RunWith, ValueEnum};
 
@@ -61,6 +60,9 @@ impl RunWith<Ctx<'_>> for Preprocess {
 
     fn run_with(self, ctx: Ctx<'_>) -> Result {
         let Ctx { out, run } = ctx;
+        if self.build.single_unit && matches!(self.emit, Emit::Directives) {
+            return Err(Error::failed("--single-unit cannot use --emit directives"));
+        }
         let resolved = sources::resolve(run, &self.sources, &self.build)?;
         let build = resolved.build();
 
@@ -72,12 +74,14 @@ impl RunWith<Ctx<'_>> for Preprocess {
         };
 
         let quiet = run.args.quiet;
-        let outcome = cmd::each(
+        let outcome = session::each(
             out,
             &resolved.files,
+            &build,
             run,
             (!run.args.quiet).then_some(prefix),
-            |sink, file| one(sink, file, self.emit, &build, quiet),
+            self.build.single_unit,
+            |sink, opened, _| one(sink, opened, self.emit, quiet),
         )?;
 
         // Emit summaries for views where item counts are meaningful.
@@ -89,7 +93,11 @@ impl RunWith<Ctx<'_>> for Preprocess {
                     writeln!(
                         out,
                         "{}, {}",
-                        outcome.files(),
+                        if self.build.single_unit {
+                            plural(resolved.files.len(), "file")
+                        } else {
+                            outcome.files()
+                        },
                         plural(sum(|file| file.tokens), "token")
                     )?;
                 }
@@ -122,12 +130,10 @@ fn blank(out: &mut dyn Write, quiet: bool) -> Result {
 
 fn one(
     sink: &mut cmd::Sink,
-    path: &Path,
+    mut opened: session::Opened<'_>,
     emit: Emit,
-    build: &Build,
     quiet: bool,
 ) -> Result<Counts> {
-    let mut opened = session::open(path, build, &astli_text::Disk)?;
     let out = &mut *sink.out;
 
     let counts = match emit {

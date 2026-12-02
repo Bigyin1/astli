@@ -253,14 +253,15 @@ against everything.
 
 ## Cost of a table per file
 
-Each file starts from a table of its own, as its own compilation unit
+By default each file starts from a table of its own, as its own compilation unit
 (3.12.1), holding only the predefined macros and the build's.
 `astli parse -I` seeds raw mode's arities by running a full expansion and
 keeping only the final table. On a typical file that is 3.4 ms, over half of
 it re-reading the same headers. Caching the table per build is unsound,
 because include guards make a header's effect depend on the table at the
-include site. The levers are a byte store shared across a run and a
-single-compilation-unit mode;
+include site. `Session::expand_unit` shares one table across the ordered
+sources of an explicit compilation unit. Each source retains its physical
+line numbers.
 [limitations](limitations.md#every-include-reads-and-lexes-its-file-again)
 has what re-reading costs the commands that expand, and when a store would
 pay.

@@ -22,7 +22,7 @@ use usage_rs::{Args, RunWith};
 
 use crate::cli::{BuildArgs, Sources};
 use crate::cmd::{self, Ctx};
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::listing;
 use crate::session;
 use crate::sources;
@@ -60,13 +60,24 @@ impl RunWith<Ctx<'_>> for Pickle {
 
     fn run_with(self, ctx: Ctx<'_>) -> Result {
         let Ctx { out, run } = ctx;
+        if self.build.single_unit && self.order {
+            return Err(Error::failed(
+                "--single-unit uses filelist order and cannot use --order",
+            ));
+        }
         let resolved = sources::resolve(run, &self.sources, &self.build)?;
         let build = resolved.build();
 
         // Nothing is printed per file: the output is all of them together.
-        let outcome = cmd::each(out, &resolved.files, run, None, |sink, file| {
-            one(sink, file, &build, self.expand)
-        })?;
+        let outcome = session::each(
+            out,
+            &resolved.files,
+            &build,
+            run,
+            None,
+            self.build.single_unit,
+            |sink, opened, _| one(sink, opened, self.expand),
+        )?;
         if outcome.failed > 0 || outcome.wrong > 0 {
             return outcome.finish();
         }
@@ -127,18 +138,28 @@ impl RunWith<Ctx<'_>> for Pickle {
             let (name, body) = sources::split_define(define);
             defines.push_str(&format!("`define {name} {body}\n"));
         }
-        let paths: Vec<&Path> = kept
-            .iter()
-            .map(|&file| resolved.files[file].as_path())
-            .collect();
+        if self.build.single_unit {
+            write!(out, "{defines}")?;
+        }
+        let paths: Vec<&Path> = if self.build.single_unit {
+            resolved.files.iter().map(PathBuf::as_path).collect()
+        } else {
+            kept.iter()
+                .map(|&file| resolved.files[file].as_path())
+                .collect()
+        };
         let outcome = cmd::each(out, &paths, run, None, |sink, file| {
-            write!(sink.out, "{defines}")?;
+            if !self.build.single_unit {
+                write!(sink.out, "{defines}")?;
+            }
             let text = inlined(sink, file, &build, &mut vec![file.to_path_buf()])?;
             write!(sink.out, "{text}")?;
             if !text.is_empty() && !text.ends_with('\n') {
                 writeln!(sink.out)?;
             }
-            writeln!(sink.out, "`undefineall")?;
+            if !self.build.single_unit {
+                writeln!(sink.out, "`undefineall")?;
+            }
             Ok(())
         })?;
         outcome.finish()
@@ -150,11 +171,9 @@ impl RunWith<Ctx<'_>> for Pickle {
 /// its green node, which unlike the tree can cross threads.
 fn one(
     sink: &mut cmd::Sink,
-    path: &Path,
-    build: &Build,
+    mut opened: session::Opened<'_>,
     expand: bool,
 ) -> Result<(Summary, Option<GreenNode>)> {
-    let mut opened = session::open(path, build, &Disk)?;
     let expanded = opened.expand();
     let parsed = parse_expanded(&opened.session, &expanded.tokens);
     let origins = opened.session.origins();

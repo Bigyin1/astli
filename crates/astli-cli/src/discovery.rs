@@ -60,8 +60,10 @@ pub struct Plan {
     /// What each build is made from, in the order of `builds`, for a
     /// command run for each package; empty otherwise.
     made: Vec<Made>,
-    /// The files compiled on their own.
+    /// The files of the plan, or its compilation units once lowered.
     pub units: Vec<Unit>,
+    /// Whether a filelist gives the members of one compilation unit.
+    pub single_unit: bool,
     /// The files whose findings a run reports, sorted for discovery: each
     /// one a filelist names, or every file the root package holds.
     pub own: Vec<PathBuf>,
@@ -166,13 +168,19 @@ impl Plan {
         build: &BuildArgs,
         run: &Run,
     ) -> Result<Plan> {
+        if build.single_unit && !sources.named() {
+            sources::require_filelist(sources)?;
+        }
         match sources.named() {
             true if features.given() => Err(Error::failed(format!(
                 "{} and {} select from the package, not from files named",
                 mark::code("--features"),
                 mark::code("--no-features")
             ))),
-            true => Ok(Plan::listed(sources::resolve(run, sources, build)?)),
+            true => Ok(Plan::listed(
+                sources::resolve(run, sources, build)?,
+                build.single_unit,
+            )),
             false => {
                 let again = Again {
                     here: target.here_of(run, package(target)?)?,
@@ -430,7 +438,13 @@ impl Plan {
         self.by_path = by_path(&self.units);
     }
 
-    fn listed(resolved: Resolved) -> Plan {
+    /// Records that the inputs are now represented by one lowered unit.
+    pub(crate) fn join_units(&mut self) {
+        self.units.truncate(1);
+        self.by_path = by_path(&self.units);
+    }
+
+    fn listed(resolved: Resolved, single_unit: bool) -> Plan {
         let units = (resolved.files.iter())
             .map(|path| Unit {
                 path: path.clone(),
@@ -442,6 +456,7 @@ impl Plan {
         let builds = vec![resolved.build()];
         let mut plan = Plan::with(builds, units, resolved.files, resolved.incdir);
         plan.defines = resolved.define;
+        plan.single_unit = single_unit;
         plan
     }
 
@@ -554,6 +569,7 @@ impl Plan {
             made: Vec::new(),
             by_path: by_path(&units),
             units,
+            single_unit: false,
             own,
             incdirs,
             suffix_dirs: Vec::new(),

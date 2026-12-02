@@ -29,6 +29,9 @@ pub struct Resolved {
 
 /// Resolves input files and build configuration by merging filelists and command-line arguments.
 pub fn resolve(run: &Run, sources: &Sources, build: &BuildArgs) -> Result<Resolved> {
+    if build.single_unit {
+        require_filelist(sources)?;
+    }
     let mut files = Vec::new();
     let mut incdir = Vec::new();
     let mut define = Vec::new();
@@ -76,6 +79,21 @@ pub fn resolve(run: &Run, sources: &Sources, build: &BuildArgs) -> Result<Resolv
         incdir,
         define,
     })
+}
+
+/// A single unit needs an explicit order, including for files with no declarations.
+pub(crate) fn require_filelist(sources: &Sources) -> Result {
+    if (sources.filelist.is_empty() && sources.relative.is_empty()) || !sources.files.is_empty() {
+        return Err(Error::failed(
+            "--single-unit requires a filelist (-f or -F) with all sources in order",
+        ));
+    }
+    if !sources.filelist.is_empty() && !sources.relative.is_empty() {
+        return Err(Error::failed(
+            "--single-unit cannot mix -f and -F; use nested filelists to specify their order",
+        ));
+    }
+    Ok(())
 }
 
 /// Splits a definition as `-D` gives it into its name and body. `NAME` alone

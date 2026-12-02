@@ -82,6 +82,9 @@ impl RunWith<Ctx<'_>> for Files {
         plan = plan.for_tops(&chosen, run)?;
         plan.define(&chosen);
         let tops: Vec<String> = (chosen.tops.iter()).map(|top| top.module.clone()).collect();
+        if plan.single_unit {
+            return self.single_unit(out, run, &plan, &tops);
+        }
         settle::described(run, &plan.described, plan.in_workspace());
 
         // Nothing is printed per file: the output is about all of them. With
@@ -177,6 +180,59 @@ impl RunWith<Ctx<'_>> for Files {
             Emit::Files => listing.write_files(out, &index)?,
             Emit::Incdirs => listing.write_incdirs(out)?,
             Emit::Tops => unreachable!("the candidates are written before a list is made"),
+        }
+        Ok(())
+    }
+}
+
+impl Files {
+    fn single_unit(
+        &self,
+        out: &mut impl Write,
+        run: &crate::run::Run,
+        plan: &Plan,
+        tops: &[String],
+    ) -> Result {
+        if self.order || self.why.is_some() {
+            return Err(Error::failed(
+                "--single-unit keeps the entire filelist in order and cannot use --order or --why",
+            ));
+        }
+        let build = plan.build(&plan.units[0]);
+        let mut opened = crate::session::unit(&plan.units, build, run.reader())?;
+        let expanded = opened.expand();
+        let parsed = astli_parse::parse_expanded(&opened.session, &expanded.tokens);
+        let origins = opened.session.origins();
+        let summary = Summary::new(origins, opened.file, &parsed);
+        let mut said = Report::of(origins, opened.diagnostics())?;
+        said.render(origins, &parsed.diagnostics)?;
+        said.tell().map_err(Error::Output)?;
+        if said.errors > 0 {
+            return Err(Error::Silent);
+        }
+        let index = Index::new(vec![summary]);
+        if self.emit == Emit::Tops {
+            for (_, declaration) in index.tops() {
+                writeln!(out, "{}", declaration.name)?;
+            }
+            return Ok(());
+        }
+        listing::kept(run, &index, tops, &[0])?;
+        use crate::filelist::quoted;
+        if matches!(self.emit, Emit::Filelist | Emit::Incdirs) {
+            for dir in &plan.incdirs {
+                writeln!(out, "{}", quoted(&format!("+incdir+{}", dir.display())))?;
+            }
+        }
+        if self.emit == Emit::Filelist {
+            for define in &plan.defines {
+                writeln!(out, "{}", quoted(&format!("+define+{define}")))?;
+            }
+        }
+        if matches!(self.emit, Emit::Filelist | Emit::Files) {
+            for file in &plan.units {
+                writeln!(out, "{}", quoted(&file.path.display().to_string()))?;
+            }
         }
         Ok(())
     }

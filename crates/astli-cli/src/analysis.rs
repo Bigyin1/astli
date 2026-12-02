@@ -64,25 +64,35 @@ impl Analysis {
         summarize: bool,
     ) -> Result<Self> {
         let summarize = summarize || plan.overrides() || !chosen.tops.is_empty();
-        let outcome = cmd::each(out, &plan.units, run, None, |_, path| {
+        let outcome = if plan.single_unit && !plan.units.is_empty() {
             run.current()?;
-            let unit = plan.unit(path);
-            // A load summarizes every unit, so one kept is summarized.
-            if let Some(units) = run.units() {
-                let build = plan.build(unit);
-                let lower = |reader: &dyn Reader| lowered(path, build, true, reader);
-                return units.lowered(path, build, run.reader(), lower);
-            }
-            match plan.made(unit) {
-                // The designs of a workspace hold mostly the same files,
-                // built alike, so each is lowered once for all of them that
-                // build it with what `made` says.
-                Some(made) => run.lowered(path.to_path_buf(), made, || {
-                    lowered(path, plan.build(unit), true, run.reader())
-                }),
-                None => lowered(path, plan.build(unit), summarize, run.reader()),
-            }
-        })?;
+            let build = plan.build(&plan.units[0]);
+            let opened = session::unit(&plan.units, build, run.reader())?;
+            let mut outcome = Outcome::new(1);
+            outcome.values.push(lower_opened(opened, summarize));
+            plan.join_units();
+            outcome
+        } else {
+            cmd::each(out, &plan.units, run, None, |_, path| {
+                run.current()?;
+                let unit = plan.unit(path);
+                // A load summarizes every unit, so one kept is summarized.
+                if let Some(units) = run.units() {
+                    let build = plan.build(unit);
+                    let lower = |reader: &dyn Reader| lowered(path, build, true, reader);
+                    return units.lowered(path, build, run.reader(), lower);
+                }
+                match plan.made(unit) {
+                    // The designs of a workspace hold mostly the same files,
+                    // built alike, so each is lowered once for all of them that
+                    // build it with what `made` says.
+                    Some(made) => run.lowered(path.to_path_buf(), made, || {
+                        lowered(path, plan.build(unit), true, run.reader())
+                    }),
+                    None => lowered(path, plan.build(unit), summarize, run.reader()),
+                }
+            })?
+        };
         plan.unread(&outcome.failed_of(&plan.units));
         let unread = outcome.failed;
 
@@ -334,7 +344,10 @@ pub(crate) struct Recorded {
 /// Expands, parses and lowers one file, read with what it includes through
 /// `reader`, keeping its summary and its marks if `summarize`.
 fn lowered(path: &Path, build: &Build, summarize: bool, reader: &dyn Reader) -> Result<Lowered> {
-    let mut opened = session::open(path, build, reader)?;
+    Ok(lower_opened(session::open(path, build, reader)?, summarize))
+}
+
+fn lower_opened(mut opened: session::Opened<'_>, summarize: bool) -> Lowered {
     let expanded = opened.expand();
     let parsed = parse_expanded(&opened.session, &expanded.tokens);
     let mut found = opened.diagnostics().to_vec();
@@ -349,7 +362,7 @@ fn lowered(path: &Path, build: &Build, summarize: bool, reader: &dyn Reader) -> 
         calls: expanded.calls.into(),
         skipped: expanded.skipped.into(),
     };
-    Ok((Arc::new(hir), origins, summary, found, recorded))
+    (Arc::new(hir), origins, summary, found, recorded)
 }
 
 /// Writes what was rendered of each file, in order, once `out` is flushed,
