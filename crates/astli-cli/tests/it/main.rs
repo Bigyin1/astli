@@ -8,6 +8,7 @@ mod command_line;
 mod corpus;
 mod design;
 mod diagnostics;
+mod discovered_filelists;
 mod elab;
 mod files;
 mod fmt;
