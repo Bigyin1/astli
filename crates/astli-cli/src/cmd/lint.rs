@@ -32,7 +32,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use astli_lint::{Config, Layer, Level, Linter, RULES, RuleOption, Waivers, lint};
+use astli_lint::{Config, Layer, Level, Linter, OptionKind, RULES, RuleOption, Waivers, lint};
 use astli_parse::NOT_PARSED;
 use astli_sema::Built;
 use astli_text::{Diagnostic, Origins, Reader};
@@ -224,7 +224,8 @@ impl Lint {
         let built = (reported.iter()).any(|&(_, own)| trees[own].levels.needs(Layer::Built))
             && !tops.is_empty();
         let built = built.then(|| Built::new(elaboration, &analysis.bodies()));
-        let linter = Linter::new(elaboration, built.as_ref());
+        let levels = reported.iter().map(|&(_, own)| trees[own].levels);
+        let linter = Linter::new(elaboration, built.as_ref(), levels);
         let mut found: Vec<Vec<Diagnostic>> = (reported.par_iter())
             .map(|&(unit, own)| {
                 let tree = &trees[own];
@@ -287,7 +288,7 @@ impl Lint {
         let built = (!analysis.tops.is_empty()
             && configurations.iter().any(|it| it.needs(Layer::Built)))
         .then(|| Built::new(elaboration, &analysis.bodies()));
-        let linter = Linter::new(elaboration, built.as_ref());
+        let linter = Linter::new(elaboration, built.as_ref(), configurations.iter().copied());
         let mut found = vec![Vec::new(); trees.len()];
         for hit in &analysis.parsed[0] {
             if let Some(source) = owner(hit) {
@@ -418,6 +419,9 @@ impl<'a> Read<'a> {
 /// writes it, and what the option is.
 fn list(out: &mut dyn Write) -> Result {
     let setting = |option: &RuleOption| {
+        if option.kind == OptionKind::Flag {
+            return format!("{} = {}", option.key, option.default.join(""));
+        }
         let values: Vec<String> = (option.default.iter())
             .map(|value| format!("{value:?}"))
             .collect();

@@ -22,6 +22,9 @@ fn single_unit_compiles_a_filelist_in_order_with_one_scope() {
          \x20 word_t observed;\n\
          \x20 localparam int Macro = `WIDTH;\n\
          \x20 localparam realtime Tick = 1ns;\n\
+         \x20 word_t data;\n\
+         \x20 wire comparison = data == 256;\n\
+         \x20 wire selected = data[8];\n\
          endmodule\n",
     );
     let paths = "z_defines.sv\ny_types.sv\na_top.sv\n";
@@ -88,6 +91,34 @@ fn single_unit_compiles_a_filelist_in_order_with_one_scope() {
     assert!(
         !linted.contains("error[unused-signal]: signal `waived`"),
         "{linted}"
+    );
+
+    let built = run(
+        "lint",
+        &[
+            "--top",
+            "top",
+            "--deny",
+            "constant-comparison",
+            "--deny",
+            "select-out-of-range",
+            "--diag",
+            "short",
+        ],
+    );
+    assert!(!built.status.success());
+    let built = stderr(&built);
+    assert!(
+        built.lines().any(|line| {
+            line.contains("a_top.sv:7:") && line.contains("error[constant-comparison]")
+        }),
+        "{built}"
+    );
+    assert!(
+        built.lines().any(|line| {
+            line.contains("a_top.sv:8:") && line.contains("error[select-out-of-range]")
+        }),
+        "{built}"
     );
 }
 
@@ -877,6 +908,66 @@ fn a_top_table_chooses_between_features_declaring_one_name() {
         "{}",
         stderr(&both)
     );
+}
+
+#[test]
+fn test_features_are_on_for_a_design_holding_a_test() {
+    let fixture = Fixture::new("discover-test-features");
+    fixture.file(
+        "astli.toml",
+        "[package]\ndev = [\"tb\", \"syn\"]\n\
+         [features]\nchecks = { sources = [\"checks\"] }\n\
+         [test]\nfeatures = [\"checks\"]\n\
+         [top.syn_fifo]\n\
+         [top.tb_bare]\ntop = \"tb_fifo\"\nfeatures = []\n",
+    );
+    fixture.file("rtl/fifo.sv", "module fifo;\nendmodule\n");
+    fixture.file("checks/fifo_checks.sv", "module fifo_checks;\nendmodule\n");
+    fixture.file(
+        "tb/tb_fifo.sv",
+        "(* astli_test *)\nmodule tb_fifo;\n  fifo u_fifo ();\n  fifo_checks u_checks ();\nendmodule\n",
+    );
+    fixture.file(
+        "syn/syn_fifo.sv",
+        "module syn_fifo;\n  fifo u_fifo ();\nendmodule\n",
+    );
+    fixture.file(
+        "syn/syn_bare.sv",
+        "module syn_bare;\n  fifo u_fifo ();\nendmodule\n",
+    );
+    let files = |args: &[&str]| -> Vec<String> {
+        let output = driver(&fixture).args([&["files", "--emit", "files"], args].concat());
+        assert!(output.status.success(), "{}", stderr(&output));
+        let name = |line: &str| Path::new(line).file_name().unwrap_or_default().to_owned();
+        (stdout(&output).lines().map(name))
+            .map(|name| name.to_string_lossy().into_owned())
+            .collect()
+    };
+
+    let check = driver(&fixture).args(["check", "--tests"]);
+
+    // A test gets them, whatever its table names; another top does not,
+    // with a table or without.
+    assert_eq!(
+        files(&["--top", "tb_fifo"]),
+        ["fifo_checks.sv", "fifo.sv", "tb_fifo.sv"]
+    );
+    assert_eq!(
+        files(&["--top", "tb_bare"]),
+        ["fifo_checks.sv", "fifo.sv", "tb_fifo.sv"]
+    );
+    assert_eq!(files(&["--top", "syn_fifo"]), ["fifo.sv", "syn_fifo.sv"]);
+    assert_eq!(files(&["--top", "syn_bare"]), ["fifo.sv", "syn_bare.sv"]);
+    // Built together, the synthesis top is a test's design.
+    assert_eq!(
+        files(&["--top", "syn_fifo", "--top", "tb_fifo"]),
+        ["fifo_checks.sv", "fifo.sv", "syn_fifo.sv", "tb_fifo.sv"]
+    );
+    assert_eq!(
+        files(&["--top", "tb_fifo", "--no-features"]),
+        ["fifo.sv", "tb_fifo.sv"]
+    );
+    assert!(check.status.success(), "{}", stderr(&check));
 }
 
 #[test]
