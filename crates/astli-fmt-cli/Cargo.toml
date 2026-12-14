@@ -1,11 +1,12 @@
 [package]
 name = "astli-fmt-cli"
 description = "Standalone Astli formatter with support for nested comment regions"
-version = "0.1.0"
+version = "0.2.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository = "https://github.com/Bigyin1/astli"
+readme = "../../docs/formatter.md"
 publish = false
 
 [[bin]]
@@ -21,4 +22,9 @@ workspace = true
 
 [dependencies]
 astli-cli = { path = "../astli-cli" }
+astli-fmt.workspace = true
+astli-package.workspace = true
 usage-rs.workspace = true
+
+[dev-dependencies]
+astli-testing.workspace = true

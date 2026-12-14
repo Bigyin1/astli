@@ -6,6 +6,8 @@ the same formatter as `astli fmt` from [Astli](https://github.com/fischeti/astli
 
 ```sh
 pip install astli-fmt
+astli-fmt --style
+astli-fmt --init
 astli-fmt rtl/top.sv
 astli-fmt --check rtl/top.sv
 ```
@@ -13,7 +15,9 @@ astli-fmt --check rtl/top.sv
 The package requires Python 3.10 or later. A `manylinux2014` wheel is provided
 for CentOS 7 on x86-64.
 
-To enable nested comment regions, add this setting to `astli.toml`.
+`--style` prints the formatting rules and a configuration example. `--init`
+creates an `astli.toml` in the current directory with nested comment regions
+enabled. If the file already exists, add this setting to its `[fmt]` table.
 
 ```toml
 [fmt]

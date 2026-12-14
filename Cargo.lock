@@ -186,9 +186,12 @@ dependencies = [
 
 [[package]]
 name = "astli-fmt-cli"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "astli-cli",
+ "astli-fmt",
+ "astli-package",
+ "astli-testing",
  "usage-rs",
 ]
 

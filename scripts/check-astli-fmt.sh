@@ -7,7 +7,18 @@ work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 cd "$work"
 
-printf '[fmt]\ncomment-regions = true\n' > astli.toml
+case "${1##*/}" in
+    astli-fmt | astli-fmt.exe)
+        "$@" --style > style.md
+        grep -Fq 'lowRISC' style.md
+        grep -Fq '// > Heading' style.md
+        "$@" --init
+        grep -Fqx 'comment-regions = true' astli.toml
+        ;;
+    *)
+        printf '[fmt]\ncomment-regions = true\n' > astli.toml
+        ;;
+esac
 
 "$@" - < "$fixture.sv" > stdin.sv
 diff -u "$fixture.out" stdin.sv
