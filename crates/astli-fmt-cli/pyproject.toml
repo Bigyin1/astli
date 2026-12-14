@@ -1,0 +1,20 @@
+[build-system]
+requires = ["maturin>=1.9,<2"]
+build-backend = "maturin"
+
+[project]
+name = "astli-fmt"
+description = "Standalone Astli formatter with support for nested comment regions"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT OR Apache-2.0"
+license-files = ["LICENSE-MIT", "LICENSE-APACHE"]
+dynamic = ["version"]
+
+[project.urls]
+Repository = "https://github.com/Bigyin1/astli"
+Upstream = "https://github.com/fischeti/astli"
+
+[tool.maturin]
+bindings = "bin"
+manifest-path = "Cargo.toml"

@@ -494,7 +494,7 @@ impl Problem {
     ///
     /// A run that [keeps](Run::keep) its problems writes nothing: the
     /// problem is its caller's to render.
-    pub fn report(&self, run: &Run) {
+    pub(crate) fn report(&self, run: &Run) {
         if run.tells_once() && !run.first_told(self) {
             return;
         }

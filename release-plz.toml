@@ -146,3 +146,8 @@ changelog_include = [
 ]
 git_tag_enable = true
 git_tag_name = "v{{ version }}"
+
+# The fork publishes this binary to PyPI with its own version and tag.
+[[package]]
+name = "astli-fmt-cli"
+release = false

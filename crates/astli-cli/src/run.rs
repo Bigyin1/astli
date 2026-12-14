@@ -26,7 +26,7 @@ use crate::units::Load;
 /// A run of a command, made once in `main` and shared by reference with
 /// every thread of it; or a load of a design for a caller that is no
 /// command, which renders what the load finds itself.
-pub struct Run<'r> {
+pub(crate) struct Run<'r> {
     /// The flags every command takes.
     pub args: RunArgs,
     /// What every source file is read through: the disk, for a command.

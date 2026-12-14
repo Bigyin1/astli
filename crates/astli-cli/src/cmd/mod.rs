@@ -40,7 +40,7 @@ use crate::render::Out;
 use crate::run::Run;
 
 /// What a subcommand is given to run with.
-pub struct Ctx<'a> {
+pub(crate) struct Ctx<'a> {
     /// Standard output writer for command results.
     pub out: &'a mut Out,
     /// The run: its flags, such as verbosity and parallel jobs, and what
