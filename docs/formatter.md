@@ -39,8 +39,8 @@ which PULP follows too.
   are indented as if the directives were absent. What follows a conditional
   starts a line of its own, but a comma, which follows the `` `endif `` as
   it would an entry; a branch that opens with a comma starts its first
-  entry's line with it. Every other directive, and every macro call, is
-  indented like code.
+  entry's line with it, unless the comma was written on a line of its own.
+  Every other directive, and every macro call, is indented like code.
 - **A verbatim run moves as a block.** Its first line takes the indentation of
   where it stands, and every later line shifts by as much, stopping at column
   0. A run that starts mid-line and has a later line left of its start hangs

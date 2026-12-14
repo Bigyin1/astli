@@ -322,13 +322,14 @@ meaning. **Revisit when** someone asks, as a rule of its own.
 `case-incomplete` and `case-overlap` know which values an item matches
 for an enum's members and an integral selector of at most 16 bits, one
 value at a time ([S75](sema.md#decisions)). A wider selector, a constant
-one, and a value with an `x` or `z` are not judged, and an item is
-matched as the definition's defaults evaluate its labels, so a label a
-genvar gives may match anything. **Revisit when** a design's bug hides in
+one, and a value with an `x` or `z` are not judged. An item is matched
+as each body the tops build evaluates its labels, so without tops
+neither rule runs, and a `case` in a generate branch no body builds is
+not judged. **Revisit when** a design's bug hides in
 a wider `case`: a set of patterns, rather than of values, would count it.
 **Where** `astli-sema/src/elab/coverage.rs`
 
-### `inferred-latch` sees one process, at the defaults
+### `inferred-latch` sees one process, in what the tops build
 
 The walk ([S31](sema.md#decisions)) follows each path through one
 process's statements. A variable a subroutine the process calls writes
@@ -336,10 +337,9 @@ from inside, or one that subroutine calls, is taken as assigned on every
 path, wherever the call stands. Conditions are not related to each other,
 so a path no input can take, such as `a` true and then `a` false, may be
 the one named. A write through a select sema cannot evaluate assigns all
-of its variable, so a part it misses goes unfound. Only what the
-definition's defaults build is judged: a generate branch they do not
-build, or that sema cannot decide, is skipped, and a loop's block is
-judged in its first iteration alone. A variable the process reads only
+of its variable, so a part it misses goes unfound. Only what the tops
+build is judged, so without tops the rule does not run, and a generate
+branch no body builds, or that sema cannot decide, is skipped. A variable the process reads only
 after assigning it, and nothing else reads, is taken for a temporary, so a
 latch whose value nothing reads is not reported either: an interface's
 member, too, that only a module outside the design given reads.
@@ -362,7 +362,10 @@ likes. A register two statements load is told apart from another
 by its members and its constant indices alone: `q[i] <= a; q[j] <= b;` is
 reported though `i` and `j` may differ, while a loop that loads one
 register on each pass, the last winning, is not. A select's index is not
-judged either, so `q <= d[a + b]` passes too.
+judged either, so `q <= d[a + b]` passes too. A constant is what reads no
+net, variable or port, whatever the parameters' values, so a loop's
+variable inside a process is none, and `if (i > 0)` in a loop is logic. A function's call is a constant only where it evaluates at the
+definition's defaults, since one with no arguments may read a signal.
 **Revisit when** a reset or an enable the rule misjudges turns up in code
 that enables the rule.
 **Where** `astli-lint/src/rules/registers.rs`
@@ -826,6 +829,18 @@ anyway. **Revisit when** one compilation unit over all files is built.
 
 ## Packages
 
+### HTTPS needs a CPU from about 2013, unless built with `aws-lc-rs`
+
+The released binaries fetch over HTTPS with graviola, which needs adx, aes,
+avx, avx2, bmi1 and pclmulqdq on x86_64, and aes, neon, pmull and sha2 on
+aarch64, and builds on those two architectures alone. A CPU without them
+fetches over SSH and from a path still, and refuses an HTTPS URL, naming
+what it lacks; a Raspberry Pi 4 is one. Building `astli-cli` with
+`--features aws-lc-rs` runs anywhere, at the cost of a C library that takes
+half of a clean build. **Revisit when** someone needs the released binary
+on such a machine: both providers could be built in and chosen at runtime.
+**Where** `astli-resolve/src/tls.rs`
+
 ### Only what the last lock names is fetched in parallel
 
 Before resolution, the roots' own repositories and every repository the
@@ -864,8 +879,8 @@ A run that loads what it can, as a language server's does, keeps why the
 dependencies could not be settled or read as a problem, and reads the
 package as if it required nothing. A resolution either holds every
 package or fails, so one dependency the cache lacks costs the design all
-the others, `path` ones and a workspace's siblings among them. `astli
-fetch` puts back every one at once. **Revisit when** a design with one
+the others, `path` ones and a workspace's siblings among them. A fetch,
+the server's or `astli fetch`, puts back every one at once. **Revisit when** a design with one
 dependency missing is read in an editor often enough to matter: the
 resolver would have to resolve around a package it cannot read, dropping
 what requires it alone. **Where** `astli-cli/src/settle.rs` (`loaded`)
