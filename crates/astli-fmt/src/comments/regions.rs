@@ -424,9 +424,10 @@ impl Comments {
             let token = &entry.token;
             let at = offset(token).start;
             let leading = entry.leading;
-            // Marked headings group declarations by kind. Continuous
-            // assignments can join a fold already indented in the source.
-            let kind = entry.region_kind.filter(|&kind| kind != CONTINUOUS_ASSIGN);
+            // Marked headings group declarations by kind.
+            let kind = entry
+                .region_kind
+                .filter(|kind| matches!(kind, PORT | PORT_DECL | PARAM_DECL | VAR_DECL));
             // A blank before a heading is allowed. A blank after the last
             // heading or before an unlabelled row separates the declarations.
             let last_heading = leading
@@ -556,7 +557,10 @@ fn region_kind(
         (MODULE_DECL | INTERFACE_DECL, PORT_DECL) => (!crate::rules::skipped(item)).then_some(kind),
         (PORT_LIST, PORT)
         | (PARAM_PORT_LIST, PARAM_DECL)
-        | (MODULE_DECL | INTERFACE_DECL, VAR_DECL | PARAM_DECL | CONTINUOUS_ASSIGN) => {
+        | (
+            MODULE_DECL | INTERFACE_DECL,
+            VAR_DECL | PARAM_DECL | CONTINUOUS_ASSIGN | PROCEDURAL_BLOCK,
+        ) => {
             let token = item
                 .children_with_tokens()
                 .find(|it| !it.kind().is_trivia() && it.kind() != ATTRIBUTES)
