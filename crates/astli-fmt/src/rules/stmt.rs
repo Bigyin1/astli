@@ -650,7 +650,7 @@ impl Writer<'_> {
 }
 
 /// Whether `node` is a statement of nothing but `;`.
-pub(super) fn is_empty_stmt(node: &SyntaxNode) -> bool {
+pub(crate) fn is_empty_stmt(node: &SyntaxNode) -> bool {
     node.kind() == EXPR_STMT
         && matches!(&significant_children(node)[..], [semicolon] if semicolon.kind() == SEMICOLON)
 }

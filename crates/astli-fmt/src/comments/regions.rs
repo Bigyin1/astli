@@ -555,11 +555,20 @@ fn region_kind(
         // A non-ANSI declaration moves as one verbatim item. Its
         // region boundaries both fall outside that item.
         (MODULE_DECL | INTERFACE_DECL, PORT_DECL) => (!crate::rules::skipped(item)).then_some(kind),
+        // The parser reads the optional `;` after a macro as a separate statement.
+        (MODULE_DECL | INTERFACE_DECL, EXPR_STMT)
+            if crate::rules::is_empty_stmt(item)
+                && item
+                    .prev_sibling()
+                    .is_some_and(|prev| prev.kind() == MACRO_CALL) =>
+        {
+            Some(kind)
+        }
         (PORT_LIST, PORT)
         | (PARAM_PORT_LIST, PARAM_DECL)
         | (
             MODULE_DECL | INTERFACE_DECL,
-            VAR_DECL | PARAM_DECL | CONTINUOUS_ASSIGN | PROCEDURAL_BLOCK,
+            VAR_DECL | PARAM_DECL | CONTINUOUS_ASSIGN | PROCEDURAL_BLOCK | MACRO_CALL,
         ) => {
             let token = item
                 .children_with_tokens()

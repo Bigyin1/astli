@@ -24,6 +24,7 @@ mod preproc;
 mod stmt;
 
 pub(crate) use items::skipped;
+pub(crate) use stmt::is_empty_stmt;
 
 /// The document for the file `root` holds, and the nodes no rule laid out.
 pub(crate) fn write(

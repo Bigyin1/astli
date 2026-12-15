@@ -93,15 +93,16 @@ its region.
 
 A standalone `//` heading preserves an existing fold when its siblings
 already start deeper than the heading. In the body, a group can contain
-declarations, continuous `assign` statements, and procedural blocks such as
-`always_ff`. Input tabs count as eight-column tab stops, and the formatted
+declarations, standalone macro calls with or without a trailing `;`,
+continuous `assign` statements, and procedural blocks such as `always_ff`.
+Input tabs count as eight-column tab stops, and the formatted
 result uses `indent` spaces per level.
 In a port list, every port must state its own direction (`input`, `output`,
 `inout`, or `ref`). In a parameter list, every entry must state
 `parameter` or `localparam`. Use `// >` for lists with omitted directions
 or keywords. The first nonblank sibling at or left of an ordinary heading,
 or the enclosing construct's boundary, ends its fold.
-An ordinary heading whose fold would include a macro call or skipped item
+An ordinary heading whose fold would include a skipped item
 uses the usual layout.
 
 Astli's language server supplies folding ranges for these sections when

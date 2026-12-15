@@ -25,7 +25,8 @@ which PULP follows too.
   line before an item without a heading also ends a marked region.
   A standalone `//` preserves an existing fold when the next nonblank
   sibling is already deeper. A body fold can contain declarations,
-  continuous `assign` statements, and procedural blocks such as `always_ff`.
+  standalone macro calls with or without a trailing `;`, continuous
+  `assign` statements, and procedural blocks such as `always_ff`.
   In a header list, every port must state
   its direction (`input`, `output`, `inout`, or `ref`), and every parameter
   must state `parameter` or `localparam`. Use a marked
@@ -33,7 +34,7 @@ which PULP follows too.
   ends at the first nonblank line at or left of the heading, at a sibling or
   the boundary of the enclosing construct. Tabs in the input use
   eight-column tab stops. An ordinary heading whose fold would include a
-  macro call or skipped item uses the usual layout.
+  skipped item uses the usual layout.
   An empty line starts a new alignment table, and a heading alone lets the
   table continue.
 - **Branching directives sit at column 0**, nested or not: `` `ifdef ``,
