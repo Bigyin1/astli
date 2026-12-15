@@ -329,6 +329,28 @@ endmodule
     }
 
     #[test]
+    fn inline_if_chains_budget_the_header_and_operator_separately() {
+        let source = "module m; always_comb begin
+if (a) x=some_long_value;
+else if (valid && ready) word=0;
+end endmodule";
+        let layout = |width, max_pad| {
+            format_with(
+                source,
+                Options {
+                    width,
+                    max_pad,
+                    ..Options::default()
+                },
+            )
+        };
+        assert!(layout(100, 12).contains("if (a)                   x    = some_long_value;"));
+        assert!(layout(100, 1).contains("if (a)                   x = some_long_value;"));
+        assert!(layout(100, 0).contains("if (a) x = some_long_value;"));
+        assert!(layout(40, 12).contains("if (a) x = some_long_value;"));
+    }
+
+    #[test]
     fn port_comma_padding_respects_width_and_max_pad() {
         let source = "module m(input logic a, output logic valid_o, inout wire pad_io); endmodule";
         let format = |width, max_pad| {

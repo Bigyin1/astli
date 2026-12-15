@@ -47,7 +47,7 @@ module conditional_registers;
     else
       y         = 0;
     if (use_b_i)
-      q += b_d;
+      q         += b_d;
     else
       default_y <= 0;
   end

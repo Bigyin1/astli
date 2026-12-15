@@ -359,8 +359,9 @@ impl Writer<'_> {
             .iter()
             .filter_map(SyntaxElement::as_node)
             .map(|stmt| {
-                let tables = groups.for_statement(stmt);
-                self.item(stmt, line, |this, stmt| this.if_stmt(stmt, Some(tables)))
+                self.item(stmt, line, |this, stmt| {
+                    this.if_stmt(stmt, Some(&mut groups))
+                })
             });
         let doc = Doc::concat(rows);
         Doc::table_groups(doc, groups.count)
@@ -401,8 +402,8 @@ pub(crate) fn macro_declarator(node: &SyntaxNode) -> bool {
 enum Run {
     /// Declarations of one kind, or `assign`s, in columns.
     Of(SyntaxKind),
-    /// Assignment statements with one operator, lined up on it.
-    Assign(SyntaxKind),
+    /// Assignment statements lined up on the start of the operator.
+    Assign,
     /// Items of a line or so each, with a column for comments alone.
     Lines,
 }
@@ -415,7 +416,8 @@ fn run_of(element: &SyntaxElement) -> Option<Run> {
     match item.kind() {
         kind @ (VAR_DECL | PARAM_DECL | PORT | STRUCT_MEMBER | ENUM_VARIANT | CONTINUOUS_ASSIGN
         | PROCEDURAL_ASSIGN | BINS | DEFPARAM | UDP_ENTRY) => Some(Run::Of(kind)),
-        EXPR_STMT => Some(assignment_operator(item).map_or(Run::Lines, Run::Assign)),
+        EXPR_STMT if is_assignment(item) => Some(Run::Assign),
+        EXPR_STMT => Some(Run::Lines),
         RETURN_STMT | DISABLE_STMT | IMPORT_DECL | MACRO_CALL | CONSTRAINT_EXPR | SOLVE_BEFORE
         | SPECIFY_PATH | TIMING_CHECK | PULSE_DECL => Some(Run::Lines),
         TYPEDEF
@@ -435,23 +437,29 @@ fn is_alignment_if(element: &SyntaxElement) -> bool {
         .is_some_and(|item| item.kind() == IF_STMT && !skipped(item))
 }
 
-fn assignment_operator(stmt: &SyntaxNode) -> Option<SyntaxKind> {
-    if stmt.kind() != EXPR_STMT {
-        return None;
-    }
-    let assignment = stmt.first_child().filter(|it| it.kind() == ASSIGNMENT)?;
-    significant_children(&assignment).get(1).map(|it| it.kind())
+fn is_assignment(stmt: &SyntaxNode) -> bool {
+    stmt.kind() == EXPR_STMT && stmt.first_child().is_some_and(|it| it.kind() == ASSIGNMENT)
+}
+
+pub(super) fn inline_assignment(body: &SyntaxNode) -> bool {
+    is_assignment(body) && !starts_on_new_line(body) && !skipped(body)
 }
 
 /// Assignment tables shared by compatible arms of neighboring ifs.
 #[derive(Default)]
-struct IfTables {
-    count: usize,
+pub(super) struct IfTables {
+    pub(super) count: usize,
     arms: [Option<(AssignmentRows, usize)>; 2],
 }
 
 impl IfTables {
-    fn for_statement(&mut self, stmt: &SyntaxNode) -> [Option<usize>; 2] {
+    pub(super) fn new_group(&mut self) -> usize {
+        let group = self.count;
+        self.count += 1;
+        group
+    }
+
+    pub(super) fn for_statement(&mut self, stmt: &SyntaxNode, chain: bool) -> [Option<usize>; 2] {
         let mut children = stmt.children();
         let condition = children.next();
         let rows = match condition {
@@ -460,6 +468,12 @@ impl IfTables {
             }
             _ => [None; 2],
         };
+        // An inline chain gets its own columns, but a block heading a chain
+        // can still share assignment columns with neighboring blocks.
+        if chain && rows[0] == Some(AssignmentRows::Inline) {
+            self.arms = [None; 2];
+            return [None; 2];
+        }
         if let [Some(then), Some(otherwise)] = rows
             && then == otherwise
         {
@@ -487,20 +501,16 @@ impl IfTables {
     ) -> (AssignmentRows, usize) {
         match previous {
             Some((before, group)) if before == rows => (rows, group),
-            _ => {
-                let group = self.count;
-                self.count += 1;
-                (rows, group)
-            }
+            _ => (rows, self.new_group()),
         }
     }
 }
 
-/// Assignments with compatible operators and indentation relative to the header.
+/// Assignment indentation relative to the header.
 #[derive(Clone, Copy, PartialEq, Eq)]
-struct AssignmentRows {
-    operator: SyntaxKind,
-    indented: bool,
+enum AssignmentRows {
+    Inline,
+    Indented,
 }
 
 pub(super) fn compatible_arms(then: &SyntaxNode, otherwise: &SyntaxNode) -> bool {
@@ -512,33 +522,22 @@ fn assignment_rows(body: &SyntaxNode) -> Option<AssignmentRows> {
         return None;
     }
     match body.kind() {
-        EXPR_STMT => Some(AssignmentRows {
-            operator: if_assignment_operator(body)?,
-            indented: starts_on_new_line(body),
+        EXPR_STMT if is_assignment(body) => Some(if starts_on_new_line(body) {
+            AssignmentRows::Indented
+        } else {
+            AssignmentRows::Inline
         }),
         BLOCK if first_significant(body)?.kind() == BEGIN_KW => {
-            let mut rows = body.children().filter(|row| row.kind() != ATTRIBUTES);
-            let first = rows.next()?;
-            let operator = if_assignment_operator(&first)?;
-            if skipped(&first)
-                || !rows.all(|row| if_assignment_operator(&row) == Some(operator) && !skipped(&row))
-            {
-                return None;
-            }
-            Some(AssignmentRows {
-                operator,
-                indented: true,
-            })
+            let mut rows = body
+                .children()
+                .filter(|row| row.kind() != ATTRIBUTES)
+                .peekable();
+            rows.peek()?;
+            rows.all(|row| is_assignment(&row) && !skipped(&row))
+                .then_some(AssignmentRows::Indented)
         }
         _ => None,
     }
-}
-
-fn if_assignment_operator(stmt: &SyntaxNode) -> Option<SyntaxKind> {
-    assignment_operator(stmt).map(|operator| match operator {
-        LT_EQ => EQ,
-        operator => operator,
-    })
 }
 
 /// An empty line if the input has one right before `token`.

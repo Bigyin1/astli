@@ -214,7 +214,16 @@ logic [7:0]  data_q  ;
 int unsigned counter ;
 ```
 
-A change from declarations to `assign` statements or padding beyond the column's limit starts a new run. Assignments under adjacent `if` and `else` branches can share a column for `=` and `<=`.
+A change from declarations to `assign` statements or padding beyond the column's limit starts a new run. Consecutive procedural assignments share a column for the first character of any assignment operator, including `=`, `<=`, `+=`, `|=` and `>>>=`. This also applies across compatible branches of neighboring `if` statements.
+
+In an `if` / `else if` chain, consecutive inline assignments also start in the same column. A final `else` can join the run.
+
+```systemverilog
+if (~rst_n)                       req_aval_ptr <= '0;
+else if (core_req & core_req_ack) req_aval_ptr <= req_aval_ptr + 1'b1;
+```
+
+The gap after the condition can exceed `max-pad` as long as each line fits within `width`. The operator column still respects `max-pad`. Set `max-pad = 0` to disable both. A multiline branch, a separate comment line or a different kind of statement breaks the run.
 
 ## Disabling formatting (`(* astli_fmt_skip *)`)
 
@@ -226,7 +235,17 @@ assign out = sel ? a
                  : b;
 ```
 
-Its text is kept as written, and only its indentation follows the code around it. Other tools ignore an attribute they don't know.
+For a hand-aligned condition, put the attribute before the entire `if`. Spaces alone do not mark a table.
+
+```systemverilog
+(* astli_fmt_skip *)
+if ((          awvalid & awready) |
+    (force_i & wvalid  & wready )) begin
+  ptr <= ptr + 1;
+end
+```
+
+The whole statement, including its branches, keeps its layout. Only its indentation follows the code around it. Other tools ignore an attribute they don't know.
 
 ## Pre-commit integration
 

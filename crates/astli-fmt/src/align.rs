@@ -22,6 +22,8 @@
 /// A column of a table.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Column {
+    /// End of an inline `if`, `else if` or `else` header.
+    IfHeader,
     Direction,
     /// End of a simple port type or a grouped signal's type before its packed dimensions.
     BaseType,
@@ -49,6 +51,7 @@ impl Padding {
     fn limit(self, column: Column, max_pad: usize) -> usize {
         match self {
             Self::Unlimited => usize::MAX,
+            _ if column == Column::IfHeader && max_pad != 0 => usize::MAX,
             // A port's default value still uses the ordinary limit for `=`.
             Self::Declaration if column != Column::At(2) => max_pad.saturating_mul(2),
             _ => max_pad,
@@ -138,7 +141,14 @@ pub(crate) fn align(
             width,
             max_pad,
         };
-        table(&rows, &text, &mut pads);
+        // A wrapped branch or an intervening comment breaks an inline chain.
+        if run[0].index == Column::IfHeader {
+            for group in rows.chunk_by(|a, b| a[0].line + 1 == b[0].line) {
+                table(group, &text, &mut pads);
+            }
+        } else {
+            table(&rows, &text, &mut pads);
+        }
     }
     pads.retain(|&(_, pad)| pad > 0);
     if pads.is_empty() {

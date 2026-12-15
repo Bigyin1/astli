@@ -97,15 +97,26 @@ which PULP follows too.
   If space runs out, drop padding before closing parentheses, port commas
   or semicolons first, then inside ranges. Split a table where names no
   longer fit.
-- **Assignments align** on their operator within a run of `assign`s, of
-  `force`s, or of statements with one operator. The corpus aligns 64% of
-  `<=` runs but 23% of `assign` runs; we align both, as we do declarations.
+- **Assignments align** on the first character of the operator within
+  a run of `assign`s, of `force`s, or of procedural assignments. All
+  procedural assignment operators share a column, including `=`, `<=`,
+  `+=`, `|=` and `>>>=`.
 - **An `if` or `else` keeps a line break before a single statement** when
   written that way. Assignments align on their operator across neighboring
   `if` statements and between compatible `if` and `else` arms.
-  Within a run at one indentation level, `=` and `<=` share a column.
-  Compound operators align by kind. This applies to statements on the
-  same line as the condition too. `max-pad` and `width` apply.
+  This applies to statements on the same line as the condition too.
+- **Inline assignments in an `if` / `else if` chain** also line up their
+  left-hand sides, including a final `else`. The gap after the condition
+  can exceed `max-pad` when the lines fit within `width`. Padding before
+  the operator still follows `max-pad`. Zero disables both columns.
+  A multiline branch, a separate comment line or a different kind of
+  statement breaks the run.
+
+  ```systemverilog
+  if (~rst_n)                       req_aval_ptr <= '0;
+  else if (core_req & core_req_ack) req_aval_ptr <= req_aval_ptr + 1'b1;
+  ```
+
 - **Padding limits** apply to each column. The base limit is `max-pad`
   (12 spaces by default). Signal declarations and ANSI ports of modules and
   interfaces allow `2 × max-pad` (24 by default) for types, packed bounds,
@@ -198,7 +209,9 @@ which PULP follows too.
   as a verbatim run is: an item, a statement, a member. An attribute rather
   than a comment, as lint's waivers are: it belongs to its node, so no
   layout can part them. A macro call or a directive takes no attribute, so
-  it cannot be kept.
+  it cannot be kept. To preserve a hand-aligned expression, put the
+  attribute on its own line before the entire `if` or assignment.
+  The formatter does not infer tables from spaces in expressions.
 - **A file with an encrypted envelope is written as it is.** Ciphertext has
   no layout to improve, and a line of it moved may no longer decrypt.
 - **A `` `define ``'s `\`s line up**, in the column after its longest

@@ -25,6 +25,8 @@ fn style_prints_rules_and_a_config_without_reading_the_manifest() {
         "2 × max-pad",
         ",.awvalid_i",
         "Each packed dimension",
+        "Inline assignments in an `if` / `else if` chain",
+        "(* astli_fmt_skip *)",
         "## Expressions",
         "// > Heading",
         "Nested comment regions are always enabled",

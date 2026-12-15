@@ -63,6 +63,8 @@ pub(crate) enum Doc {
     Table(Box<Doc>, Padding, usize),
     /// Selects a group of the enclosing table or leaves the rows outside it.
     TableRows(Box<Doc>, Option<usize>),
+    /// Only participate in the surrounding table if this row prints on one line.
+    InlineRow(Box<Doc>),
     /// The end of a cell in the given column of the innermost enclosing
     /// table. Outside one, it is nothing.
     Cell(usize),
@@ -455,6 +457,26 @@ impl Printer {
                         ..command.inner(doc)
                     });
                 }
+                Doc::InlineRow(row) => {
+                    let start = self.cells.len();
+                    let first = self.line
+                        + match self.gap {
+                            Gap::Lines { count, .. } => count,
+                            _ => 0,
+                        };
+                    self.run(vec![command.inner(row)], 0);
+                    if self.line != first
+                        && let Some((table, _)) = command.table
+                    {
+                        // Isolate wrapped rows without disturbing nested tables.
+                        self.tables += 1;
+                        for cell in &mut self.cells[start..] {
+                            if cell.table == table {
+                                cell.table = self.tables;
+                            }
+                        }
+                    }
+                }
                 Doc::Mark(index) => self.cell(command.table, *index),
                 Doc::Cell(index) => self.cell(command.table, Column::At(*index)),
                 Doc::Trailing(doc) => {
@@ -630,6 +652,7 @@ impl Printer {
                 | Doc::Margin(inner)
                 | Doc::Align(inner)
                 | Doc::Table(inner, _, _)
+                | Doc::InlineRow(inner)
                 | Doc::TableRows(inner, _) => {
                     todo.push((mode, inner));
                     continue;
