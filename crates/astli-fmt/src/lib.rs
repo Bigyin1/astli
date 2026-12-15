@@ -355,6 +355,64 @@ endmodule";
     }
 
     #[test]
+    fn wrapped_names_and_their_terminator_share_the_width_budget() {
+        let source = "module m;
+logic [31:0] counter;
+logic x,
+      y,
+      z;
+endmodule";
+        let result = format_with(
+            source,
+            Options {
+                width: 24,
+                ..Options::default()
+            },
+        );
+        assert!(result.lines().all(|line| line.len() <= 24), "{result}");
+        assert!(result.contains("x,\n               y,\n               z;"));
+    }
+
+    #[test]
+    fn a_long_comment_on_a_wrapped_name_does_not_split_the_table() {
+        let source = "module m;
+  logic [31:0] counter;
+  logic a,
+        b; // long trailing comment past the margin
+           // continued on the next line
+  logic c;
+endmodule";
+        let result = format_with(
+            source,
+            Options {
+                width: 32,
+                ..Options::default()
+            },
+        );
+        assert!(result.contains("logic        a,\n               b; // long"));
+        assert!(result.contains("\n                  // continued"));
+        assert!(result.contains("logic        c"));
+    }
+
+    #[test]
+    fn comments_inside_expressions_do_not_repack_the_enclosing_list() {
+        for expr in [
+            "b & c & // valid\nd",
+            "b & c /* mask */\n& d",
+            "b & c & // valid\n\nd",
+            "b & c\n// mask\n& d",
+            "b ? c : // fallback\nd",
+        ] {
+            let source = format!(
+                "module m;\nassign y = {{a, {expr}, e}};\nassign z = f(a, {expr}, e);\nendmodule"
+            );
+            let result = format_with(&source, Options::default());
+            assert!(result.contains("{a,\n"), "{result}");
+            assert!(result.contains("f(a,\n"), "{result}");
+        }
+    }
+
+    #[test]
     fn wrapped_ternaries_stay_separate_in_calls_and_concatenations() {
         let source = "module m;
 localparam int PageSize = max_size(256 * StrbWidth > 4096 ? 4096 : 256 * StrbWidth, StrbWidth);

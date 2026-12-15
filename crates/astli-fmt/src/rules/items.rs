@@ -331,13 +331,26 @@ impl Writer<'_> {
         line: &Doc,
         layout: impl FnOnce(&mut Self, &SyntaxNode) -> Doc,
     ) -> Doc {
-        let first = first_significant(item);
-        let blank_line = first.as_ref().map_or_else(Doc::nil, blank_line_before);
-        let layout = if skipped(item) {
+        let contents = self.item_contents(item, layout);
+        self.item_row(item, line, contents)
+    }
+
+    /// Only the item itself can be skipped. Separators belong to the list.
+    pub(super) fn item_contents(
+        &mut self,
+        item: &SyntaxNode,
+        layout: impl FnOnce(&mut Self, &SyntaxNode) -> Doc,
+    ) -> Doc {
+        if skipped(item) {
             self.as_written(item).unwrap_or_else(Doc::nil)
         } else {
             layout(self, item)
-        };
+        }
+    }
+
+    pub(super) fn item_row(&mut self, item: &SyntaxNode, line: &Doc, layout: Doc) -> Doc {
+        let first = first_significant(item);
+        let blank_line = first.as_ref().map_or_else(Doc::nil, blank_line_before);
         let layout = match first {
             Some(token) => self
                 .regions

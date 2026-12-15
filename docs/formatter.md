@@ -176,6 +176,9 @@ which PULP follows too.
 
 - **Variable and net declarations keep line breaks after commas.**
   Additional names wrap under the first name when the row exceeds `width`.
+  Continuation lines take no extra padding before `;` or trailing comments.
+  Put `(* astli_fmt_skip *)` before the declaration to keep a hand-aligned
+  table of names intact.
 - **Every broken list is a table**, whether or not a directive stands in it:
   a module's, interface's or program's ports and parameters, a function's,
   task's, covergroup's, property's, sequence's or checker's arguments, a

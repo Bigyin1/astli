@@ -241,6 +241,7 @@ pub(crate) fn print(doc: &Doc, layout: Layout) -> String {
         printer.out,
         printer.cells,
         &printer.continuations,
+        &printer.comments,
         layout.width,
         layout.max_pad,
     )
@@ -344,6 +345,8 @@ struct Printer {
     /// with nothing in it.
     leading: Vec<(usize, Padding, Column)>,
     continuations: Vec<Continuation>,
+    /// Where code ends, including on rows that take no comment padding.
+    comments: Vec<usize>,
     /// Whether this is a trial printing, which runs no trials of its own.
     trial: bool,
 }
@@ -368,6 +371,7 @@ impl Printer {
             cells: Vec::new(),
             leading: Vec::new(),
             continuations: Vec::new(),
+            comments: Vec::new(),
             trial: false,
         }
     }
@@ -491,10 +495,14 @@ impl Printer {
                 }
                 Doc::Trailing(doc) => {
                     self.cell(command.table, Column::Comment);
+                    self.comments.push(self.out.len());
+                    let start = self.continuations.len();
                     // What it passes the width by does not cramp a trial.
                     let cramped = self.cramped;
                     self.run(vec![command.inner(doc)], 0);
                     self.cramped = cramped;
+                    self.comments
+                        .extend(self.continuations[start..].iter().map(|line| line.offset));
                 }
                 Doc::StartRegion(text) => {
                     self.lines(1, command.line_indent(self.region_indent), anchor);
@@ -707,6 +715,14 @@ impl Printer {
         let Some((table, padding)) = table else {
             return;
         };
+        // A wrapped declaration moves with its first name. Padding its
+        // continuation again can overrun the margin or split a comment run.
+        if self.anchor.is_some()
+            && matches!(padding, Padding::Declaration)
+            && matches!(index, Column::Semicolon | Column::Comment)
+        {
+            return;
+        }
         if let Gap::Lines { .. } = self.gap {
             self.leading.push((table, padding, index));
             return;

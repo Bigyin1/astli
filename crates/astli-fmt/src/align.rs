@@ -111,6 +111,7 @@ pub(crate) fn align(
     out: String,
     mut cells: Vec<Cell>,
     continuations: &[Continuation],
+    comments: &[usize],
     width: usize,
     max_pad: usize,
 ) -> String {
@@ -125,11 +126,6 @@ pub(crate) fn align(
     };
     cells.sort_by_key(group);
     cells.retain(|cell| !matches!(out.as_bytes().get(cell.offset), Some(b'\n' | b'\r')));
-    let mut comments: Vec<usize> = (cells.iter())
-        .filter(|cell| cell.index == Column::Comment)
-        .map(|cell| cell.offset)
-        .collect();
-    comments.sort_unstable();
 
     let mut pads: Vec<(usize, usize)> = Vec::new();
     for run in cells.chunk_by(|a, b| group(a) == group(b)) {
@@ -137,7 +133,7 @@ pub(crate) fn align(
         let text = Text {
             out: &out,
             continuations,
-            comments: &comments,
+            comments,
             width,
             max_pad,
         };
@@ -179,22 +175,26 @@ struct Text<'a> {
     max_pad: usize,
 }
 
+fn line_width(text: &str) -> usize {
+    text.split(['\r', '\n'])
+        .next()
+        .unwrap_or("")
+        .chars()
+        .count()
+}
+
 impl Text<'_> {
     /// The columns from `offset` to the end of its line.
     fn width_at(&self, offset: usize) -> usize {
-        let rest = self.out[offset..].split(['\r', '\n']).next().unwrap_or("");
-        rest.chars().count()
+        line_width(&self.out[offset..])
     }
 
     /// The columns from `offset` to the end of its line or the comment that
     /// ends it, which may pass the width.
     fn code_width_at(&self, offset: usize) -> usize {
-        let line = self.width_at(offset);
-        let comment = self.comments[self.comments.partition_point(|&it| it < offset)..].first();
-        match comment {
-            Some(&comment) => line.min(self.out[offset..comment].chars().count()),
-            None => line,
-        }
+        let next = self.comments.partition_point(|&it| it < offset);
+        let end = self.comments.get(next).copied().unwrap_or(self.out.len());
+        line_width(&self.out[offset..end])
     }
 
     /// The later lines placed by the line `row` is on.

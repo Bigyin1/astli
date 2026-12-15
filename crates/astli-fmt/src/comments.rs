@@ -275,7 +275,7 @@ fn doc(run: &[Comment]) -> Doc {
     // comes before as the node would be, by the rule that writes both.
     let before = match (first.lines_before, &first.place) {
         (0, Place::Leading(_)) => Doc::nil(),
-        (lines, _) => separation(lines),
+        (lines, _) => separation(lines, &first.place),
     };
     let text = match ends_line {
         true => Doc::Trailing(Box::new(text)),
@@ -286,16 +286,28 @@ fn doc(run: &[Comment]) -> Doc {
         first.region.before(text),
         match last.closes {
             true => Doc::nil(),
-            false => separation(lines_after),
+            false => separation(lines_after, &last.place),
         },
     ])
 }
 
-fn separation(lines: usize) -> Doc {
-    match lines {
-        0 => Doc::Space,
-        1 => Doc::HardLine,
-        _ => Doc::BlankLine,
+/// A comment can end a row before the operator's own break is measured.
+/// A surrounding call or concatenation must see the same break either way.
+fn separation(lines: usize, place: &Place) -> Doc {
+    if lines == 0 {
+        return Doc::Space;
+    }
+    let parent = match place {
+        Place::After(token) => token.parent(),
+        Place::Leading(node) | Place::Trailing(node) => node.parent(),
+        _ => None,
+    };
+    let expr = parent.is_some_and(|node| matches!(node.kind(), BIN_EXPR | TERNARY_EXPR));
+    match (lines, expr) {
+        (1, true) => Doc::ExprLine,
+        (1, false) => Doc::HardLine,
+        (_, true) => Doc::concat([Doc::ExprLine, Doc::BlankLine]),
+        (_, false) => Doc::BlankLine,
     }
 }
 

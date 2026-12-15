@@ -89,17 +89,16 @@ impl Writer<'_> {
                         None => Doc::nil(),
                     };
                     let prior = i.checked_sub(1).and_then(|at| entries[at].as_token());
-                    rows.push(self.item(arg, &Doc::HardLine, |this, arg| {
-                        let row = Doc::concat([comma, this.layout(arg)]);
-                        // An outdent is measured at the original start of the row,
-                        // even when a mixed list moves this separator.
-                        match prior {
-                            Some(token) => this
-                                .regions
-                                .close_before_item(token.text_range().start().into(), row),
-                            None => row,
-                        }
-                    }));
+                    let row = Doc::concat([comma, self.item_contents(arg, Self::layout)]);
+                    // Measure an outdent at the original start of the row,
+                    // even when a mixed list moves this separator.
+                    let row = match prior {
+                        Some(token) => self
+                            .regions
+                            .close_before_item(token.text_range().start().into(), row),
+                        None => row,
+                    };
+                    rows.push(self.item_row(arg, &Doc::HardLine, row));
                 }
                 NodeOrToken::Node(node) => rows.push(self.item(node, &Doc::HardLine, Self::layout)),
             }
