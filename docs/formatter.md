@@ -14,10 +14,12 @@ The target is
 [lowRISC's style guide](https://github.com/lowRISC/style-guides/blob/master/VerilogCodingStyle.md),
 which PULP follows too.
 
-- **Comment regions add one indentation level when `comment-regions` is
-  enabled.** A standalone `// > Heading` before a declaration groups
+- **Comment regions always add one indentation level.**
+  A standalone `// > Heading` before a declaration groups
   sibling ports or parameters in a module or interface header, or port,
-  signal, or parameter declarations in its body. In a list, put the heading
+  signal, or parameter declarations in its body. In a package, headings group
+  parameters, variables or `typedef` declarations. A function or task ends
+  the group. In a header list, put the heading
   after the separating comma, including a leading comma in a preprocessor
   branch. The relative indentation of headings sets the nesting. A heading
   at or left of an open heading ends its region. A change of declaration
@@ -35,14 +37,16 @@ which PULP follows too.
   the boundary of the enclosing construct. Tabs in the input use
   eight-column tab stops. An ordinary heading whose fold would include a
   skipped item uses the usual layout.
-  An empty line starts a new alignment table, and a heading alone lets the
-  table continue.
+  Named connections in instances also support both kinds of headings.
+  Put a heading above the leading comma when using comma-first style.
+  Sibling groups share columns across blank lines. Nested groups have
+  their own columns, so an AXI channel never pushes an APB channel to
+  the right when the buses have separate parent headings.
 - **Branching directives sit at column 0**, nested or not: `` `ifdef ``,
   `` `ifndef ``, `` `elsif ``, `` `else ``, `` `endif ``. A branch's contents
-  are indented as if the directives were absent. What follows a conditional
-  starts a line of its own, but a comma, which follows the `` `endif `` as
-  it would an entry; a branch that opens with a comma starts its first
-  entry's line with it, unless the comma was written on a line of its own.
+  are indented as if the directives were absent. The next entry after a
+  conditional starts a new line. A leading comma in an instance stays
+  with its connection inside the same branch.
   Every other directive, and every macro call, is indented like code.
 - **A verbatim run moves as a block.** Its first line takes the indentation of
   where it stands, and every later line shifts by as much, stopping at column
@@ -52,31 +56,81 @@ which PULP follows too.
   pass would read it as aligned under the first line and move it with that.
   A line that starts inside a token (a string, a block comment) or inside a
   `` `define ``'s body stays where it is; one its formals continue on moves.
-- **Named connections align**, ports and parameters alike: every `(` in the
-  column after the longest name, nothing inside the parentheses. A `.name`
-  without parentheses stays in the table with nothing to pad.
-- **Declaration names align** within a run of consecutive declarations; any
-  other item ends the run. Initialisers are not aligned. A space goes around
-  packed dimensions, and none between dimensions or before unpacked ones.
-- **Assignments align** on their operator within a run of `assign`s, of
-  `force`s, or of statements with one operator. The corpus aligns 64% of
-  `<=` runs but 23% of `assign` runs; we align both, as we do declarations.
+- **Named connections align** on both parentheses, separately for parameters
+  and ports. Leave at least one space before `(`. Pad one-line values on the
+  right, including empty connections. A multiline expression keeps its own
+  closing parenthesis. Shorthand `.name` and `.*` keep their spelling.
+- **Leading commas** stay against the dot, with one space in place of
+  the first missing comma. A comma on its own line stays there and does
+  not set the style, including after an `` `ifdef ``. The first separator
+  between lines that shares a line with an entry sets the style.
+  A compact list uses trailing commas when expanded.
+  Comments and conditional branches keep their token order.
+
+  ```systemverilog
+  bridge u_bridge (
+     .clk_i (clk)
+    // AXI
+      // AW
+        ,.awvalid_i (valid  )
+        ,.awaddr_i  (address)
+      // W
+        ,.wdata_i   (data   )
+    ,.irq_o (irq)
+  );
+  ```
+
+- **Declaration names align** within a run and across sibling signal groups.
+  Within each signal group, the first `[` lines up even when the base types
+  differ. Each group aligns its own packed bounds and semicolons on
+  uninitialized declarations. Each packed dimension has separate columns. Unpacked
+  dimensions stay against the name. Standalone macro calls can separate
+  rows without breaking alignment. Macros are measured as written.
+
+  ```systemverilog
+  // Storage
+    logic [ 3:0][  7:0] a       ;
+    logic [15:0][127:0] matrix  ;
+    logic [ 7:0]        fifo[N] ;
+  ```
+
+  If space runs out, drop padding before closing parentheses, port commas
+  or semicolons first, then inside ranges. Split a table where names no
+  longer fit.
+- **Assignments align** on the first character of the operator within
+  a run of `assign`s, of `force`s, or of procedural assignments. All
+  procedural assignment operators share a column, including `=`, `<=`,
+  `+=`, `|=` and `>>>=`.
 - **An `if` or `else` keeps a line break before a single statement** when
   written that way. Assignments align on their operator across neighboring
   `if` statements and between compatible `if` and `else` arms.
-  Within a run at one indentation level, `=` and `<=` share a column.
-  Compound operators align by kind. This applies to statements on the
-  same line as the condition too. `max-pad` and `width` apply.
-- **No cell takes more than 12 spaces of padding**, or `max-pad`. A column
-  lines up in runs of consecutive rows whose cells end within 12 of each
-  other, and a run that starts in one column starts in every column after it.
-  Tables authors align spread 11 to 14 columns at p90. Trailing comments and named connections are
-  exempt, the latter since the guide requires them aligned, and so is an
-  empty cell, a port's missing direction: its padding only indents the line,
-  and without it the type would stand in the direction's column. So one list
-  can split into runs that line up apart, the first entry alone if its type is
-  long: that is intended, since one long cell would otherwise pad every
-  other row past 12, or cost them all their alignment.
+  An `else if` chain shares the operator column across indented assignments
+  and `begin` blocks containing only assignments. A call or an inline arm
+  ends the indented run. Nested conditionals have their own columns.
+- **Inline assignments in an `if` / `else if` chain** also line up their
+  left-hand sides, including a final `else`. The gap after the condition
+  can exceed `max-pad` when the lines fit within `width`. Padding before
+  the operator still follows `max-pad`. Zero disables both columns.
+  A multiline branch, a separate comment line or a different kind of
+  statement breaks the run.
+
+  ```systemverilog
+  if (~rst_n)                       req_aval_ptr <= '0;
+  else if (core_req & core_req_ack) req_aval_ptr <= req_aval_ptr + 1'b1;
+  ```
+
+- **Padding limits** apply to each column. The base limit is `max-pad`
+  (12 spaces by default). Signal declarations and ANSI ports of modules and
+  interfaces allow `2 × max-pad` (24 by default) for types, packed bounds,
+  names, commas and semicolons. Numeric and symbolic bounds line up together.
+  Inside comment regions, the name column reserves space for packed ranges
+  separately. A scalar can line up with a multidimensional bus even when
+  the ranges exceed 24 characters. The limit still applies to differences
+  in base types, and the padded code must fit `width`.
+  Assignment operators, including a port default's `=`, use the base limit.
+  A column starts a new run when it would need more padding. Setting
+  `max-pad = 0` disables optional padding in these columns. Named connections,
+  trailing comments and indentation for missing cells remain exempt.
 - **Parameter declarations align** in four columns, as the guide's header
   example does: the keyword, the type, the name, and the `=`. A name that
   takes the keyword and type of the one before it leaves their cells
@@ -86,18 +140,38 @@ which PULP follows too.
   headers in the corpus do to 148 with the import on the `module` line.
 - **An attribute on a design unit or class goes on a line of its own**, as
   all 20 in the corpus do. One on an item stays on the item's line.
-- **Ports align** in four columns: the direction, the type, the name, and a
+- **Ports align** on the direction, the type, the name, and a
   default's `=`. The direction is padded so that types start together, as
   1223 port lists in the corpus have it to 362 that follow it with one space.
   An entry with no direction, an interface port or an argument that takes
   the direction of the one before it, leaves that cell empty, and its type
   and name stand in the columns the others' do. A list in which no entry
   has a direction has no such column.
+- **Trailing port commas** in ANSI module and interface headers stay on the
+  declaration line. Sibling groups share the name column. Each group aligns
+  its own commas after any unpacked dimensions or default values. Leave at
+  least one space before the comma when `width` and `max-pad` allow it.
+  Leave the last port without a comma. A comma opening a conditional
+  branch stays inside that branch.
+
+  ```systemverilog
+  module bridge (
+    // Data
+      input  logic [ 7:0] data_i  ,
+      inout  wire  [15:0] bus_io  ,
+      output logic        ready_o ,
+    // Status
+      input  logic        en_i ,
+      output logic        done_o
+  );
+  endmodule
+  ```
+
 - **Every broken list is a table**, whether or not a directive stands in it:
   a module's, interface's or program's ports and parameters, a function's,
   task's, covergroup's, property's, sequence's or checker's arguments, a
   class's parameters, and a modport's ports, laid out as a block's items
-  are. A blank line between entries is kept and ends the run, and so does a
+  are. A blank line outside sibling groups ends the run, and so does a
   modport's subroutine. A module's lists always break; any other stays on
   its line if it fits, where a table of one row pads nothing.
 - **An `enum`, `struct` or `union` has one entry per line**, as 1253 enums
@@ -137,7 +211,9 @@ which PULP follows too.
   as a verbatim run is: an item, a statement, a member. An attribute rather
   than a comment, as lint's waivers are: it belongs to its node, so no
   layout can part them. A macro call or a directive takes no attribute, so
-  it cannot be kept.
+  it cannot be kept. To preserve a hand-aligned expression, put the
+  attribute on its own line before the entire `if` or assignment.
+  The formatter does not infer tables from spaces in expressions.
 - **A file with an encrypted envelope is written as it is.** Ciphertext has
   no layout to improve, and a line of it moved may no longer decrypt.
 - **A `` `define ``'s `\`s line up**, in the column after its longest
@@ -155,8 +231,9 @@ We take the second, and the first only where the second cannot fit.
 
 - **A continued line aligns with what it continues**: under the first operand
   after the innermost open `(`, `{` or `'{`, or, with none open, under the
-  start of the expression (after `assign x = `, or `if (`). The closer stays
-  on the last line.
+  start of the expression (after `assign x = `, or `if (`). An expression
+  keeps a line break just inside either parenthesis, including a closing
+  `)` on its own line.
 - **Too far right, the group indents instead.** If a line of the aligned
   layout would pass the width, or be aligned past half of it, that group
   breaks after its opener, indents by four and puts its closer on a line of
@@ -170,11 +247,26 @@ We take the second, and the first only where the second cannot fit.
   if it was written with one, `.data_t(nib_t [N-1:0])`, as a declaration's
   type has it. It parses as a part-select, which takes none, and only the
   name's declaration, which the formatter does not read, says it is a type.
-- **Breaks go after an operator or a comma**, never before. The corpus puts
-  `&&` at the end of a line 2830 times and at the start 140.
-- **A chain of one operator is one group** (`a && b && c` breaks at every
-  `&&`). An operand that binds tighter is a group of its own, and breaks only
-  if it does not fit alone.
+- **Binary expressions keep explicit line breaks** before and after
+  operators. New breaks go after the operator. Each row keeps its operands
+  together when they fit. If a row is too long, it breaks at each operator
+  in the chain. Nested expressions and tighter-binding operands form
+  separate groups.
+- **Trailing binary operators align** within a chain when `max-pad` and
+  `width` allow. This includes mixed `+` and `-`, or `*`, `/` and `%`.
+  Setting `max-pad = 0` keeps the breaks without the extra spaces.
+
+  ```systemverilog
+  if (a    |
+      bddd |
+      c
+  ) begin
+    result = base       +
+             adjustment -
+             bias;
+  end
+  ```
+
 - **A broken list is packed**: arguments and the elements of a
   concatenation, as many on a line as fit, as the guide's examples do. An
   item that does not fit on a line of its own starts one and breaks inside.
@@ -218,8 +310,8 @@ We take the second, and the first only where the second cannot fit.
   it was read.
 - **Alignment comes after line breaking** ([D4](plan.md#4-decisions)), after
   gofmt's `text/tabwriter`. A rule marks the ends of cells with `Doc::Cell`,
-  numbering their columns left to right, and the rows that align together
-  with `Doc::Table`; the printer notes where each cell landed, and
+  uses `Doc::Mark` for bounds and punctuation, and groups rows using
+  `Doc::Table`. The printer records the heading and parent for each cell, and
   `align.rs` pads. A comment that ends its line is a row's last column,
   `Column::Comment` after every numbered one: the printer notes it where it
   prints a `Doc::Trailing`, so no rule writes it. This needs alignable

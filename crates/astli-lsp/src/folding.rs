@@ -37,17 +37,12 @@ impl Server {
         let Some((buffer, tree)) = self.tree(&path) else {
             return Ok(None);
         };
-        let sections = if tree.source().contains("//")
-            && host
-                .fmt_options(&path)
-                .ok()
-                .flatten()
-                .is_some_and(|options| options.comment_regions)
-        {
-            astli_fmt::comment_regions(tree)
-        } else {
-            Vec::new()
-        };
+        let sections =
+            if tree.source().contains("//") && host.fmt_options(&path).ok().flatten().is_some() {
+                astli_fmt::comment_regions(tree)
+            } else {
+                Vec::new()
+            };
         let folds = Folds {
             buffer,
             encoding,
@@ -119,7 +114,7 @@ impl Folds<'_> {
                 }
                 CASE_STMT | SPECIFY_BLOCK | UDP_TABLE | CONSTRAINT_BLOCK | ENUM_TYPE
                 | STRUCT_TYPE | UNION_TYPE => self.body(&child, None),
-                ARG_LIST if node.kind() == INSTANCE => {
+                ARG_LIST if matches!(node.kind(), INSTANCE | INSTANTIATION) => {
                     self.groups(child.children());
                     self.body(&child, None);
                 }

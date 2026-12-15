@@ -1,8 +1,7 @@
 # Astli formatter
 
 This distribution packages the SystemVerilog formatter from the
-[Astli fork](https://github.com/Bigyin1/astli) as a standalone command. It uses
-the same formatter as `astli fmt` from [Astli](https://github.com/fischeti/astli).
+[Astli fork](https://github.com/Bigyin1/astli) as a standalone command. It shares the formatter used by `astli fmt` in this fork.
 
 ```sh
 pip install astli-fmt
@@ -16,12 +15,19 @@ The package requires Python 3.10 or later. A `manylinux2014` wheel is provided
 for CentOS 7 on x86-64.
 
 `--style` prints the formatting rules and a configuration example. `--init`
-creates an `astli.toml` in the current directory with nested comment regions
-enabled. If the file already exists, add this setting to its `[fmt]` table.
+creates an optional `astli.toml` in the current directory. Nested comment
+regions and column alignment work even without a configuration file.
+
+**Upgrading from 0.2.0 or earlier** — remove `comment-regions` from
+`[fmt]`. The formatter rejects the old key with either boolean value.
+Run `astli-fmt --diff` to review changes to declarations and connections.
 
 ```toml
 [fmt]
-comment-regions = true
+width = 100
+indent = 2
+max-pad = 12
+exclude = []
 ```
 
 The fork's `release/astli-fmt` branch carries the packaging. Merge the updated

@@ -3,9 +3,9 @@ module m (
   // Ports
 `ifdef CONFIG
   // Configured
-  input logic a,
+  input logic a ,
 `else
-  input logic [3:0] a,
+  input logic [3:0] a ,
 `endif
   output logic b
 );

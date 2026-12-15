@@ -172,11 +172,13 @@ struct MarkedRegion {
 
 struct IndentedHeading {
     first_item: usize,
+    reserved: bool,
     /// The first item after the heading that cannot join its group.
     limit: usize,
 }
 
 enum Boundary {
+    Connection,
     Sibling,
     Delimiter,
     Heading(IndentedHeading),
@@ -188,10 +190,11 @@ struct Headings {
     indented: bool,
 }
 
-/// One direct child of a module, interface, header list or branch and the
+/// One direct child of a module, interface, package, list or branch and the
 /// comments the formatter writes next to it.
 struct Entry<'a> {
     token: SyntaxToken,
+    reserved: bool,
     kind: SyntaxKind,
     region_kind: Option<SyntaxKind>,
     leading: &'a [Comment],
@@ -274,11 +277,22 @@ impl Comments {
         let comments = |range: Option<&Range<usize>>| {
             range.map_or(&[][..], |range| &self.comments[range.clone()])
         };
+        let leading_commas = owner == ARG_LIST && crate::rules::comma_first(scope);
+        let mut prefix = None;
         scope
             .children_with_tokens()
             .filter(|element| !element.kind().is_trivia())
             .filter_map(|element| {
                 let token = element_token(&element)?;
+                if owner == ARG_LIST
+                    && element.kind() == COMMA
+                    && crate::rules::prefixed_arg(&token).is_some()
+                {
+                    prefix = Some(token);
+                    return None;
+                }
+                let reserved = leading_commas && element.kind() == ARG && prefix.is_none();
+                let token = prefix.take().unwrap_or(token);
                 let item = element.as_node();
                 let leading = item.and_then(|item| self.leading.get(item));
                 let trailing = match item {
@@ -287,6 +301,7 @@ impl Comments {
                 };
                 Some(Entry {
                     token,
+                    reserved,
                     kind: element.kind(),
                     region_kind: item.and_then(|item| region_kind(owner, item, verbatim)),
                     leading: comments(leading),
@@ -309,7 +324,9 @@ impl Comments {
         let mut first_heading: Option<usize> = None;
         for entry in entries.iter().rev() {
             let at = offset(&entry.token).start;
-            let boundary = if entry.kind.is_node() {
+            let boundary = if entry.kind == ARG {
+                Boundary::Connection
+            } else if entry.kind.is_node() {
                 Boundary::Sibling
             } else {
                 Boundary::Delimiter
@@ -329,6 +346,7 @@ impl Comments {
                         first_heading = Some(first_heading.map_or(start, |first| first.min(start)));
                         Boundary::Heading(IndentedHeading {
                             first_item: at,
+                            reserved: entry.reserved,
                             limit,
                         })
                     } else {
@@ -362,7 +380,11 @@ impl Comments {
                 && boundaries.contains_key(&line.at)
                 && !verbatim.blocks(start.at, line.at)
             {
-                regions.add(start.at, line.at, false);
+                regions.add(
+                    start.at,
+                    line.at,
+                    matches!(boundaries.get(&line.at), Some(Boundary::Connection)),
+                );
             }
         };
         while let Some(line) = lines.next() {
@@ -382,16 +404,30 @@ impl Comments {
             }
             if let Some(Boundary::Heading(heading)) = boundaries.get(&line.at)
                 && let Some(next) = lines.peek()
-                && next.indent > line.indent
+                && next.indent
+                    > line.indent + usize::from(heading.reserved && next.at == heading.first_item)
                 && matches!(
                     boundaries.get(&next.at),
-                    Some(Boundary::Heading(_) | Boundary::Sibling)
+                    Some(Boundary::Heading(_) | Boundary::Sibling | Boundary::Connection)
                 )
             {
                 open.push((line, heading));
             }
             if let Some(span) = marked.next_if(|span| span.start == line.at) {
                 sections.push((span.end, open.len()));
+            }
+        }
+        // A list can close on the last connection's line.
+        if entries.last().is_some_and(|entry| entry.kind == R_PAREN) {
+            for (start, heading) in open {
+                close(
+                    start,
+                    heading,
+                    &Line {
+                        at: last,
+                        indent: 0,
+                    },
+                );
             }
         }
     }
@@ -425,9 +461,12 @@ impl Comments {
             let at = offset(token).start;
             let leading = entry.leading;
             // Marked headings group declarations by kind.
-            let kind = entry
-                .region_kind
-                .filter(|kind| matches!(kind, PORT | PORT_DECL | PARAM_DECL | VAR_DECL));
+            let kind = entry.region_kind.filter(|kind| {
+                matches!(
+                    kind,
+                    PORT | PORT_DECL | PARAM_DECL | VAR_DECL | TYPEDEF | ARG
+                )
+            });
             // A blank before a heading is allowed. A blank after the last
             // heading or before an unlabelled row separates the declarations.
             let last_heading = leading
@@ -447,7 +486,7 @@ impl Comments {
                     .iter()
                     .find(|it| it.written.get() == Some(Written::Comment) && !it.continues)
                     .map_or(at, |it| offset(&it.token).start);
-                let before_item = end == at && matches!(entry.kind, PORT | PARAM_DECL);
+                let before_item = end == at && matches!(entry.kind, PORT | PARAM_DECL | ARG);
                 close(open.drain(..), end, before_item, last_item);
             }
             if kind.is_some() && !blank {
@@ -524,7 +563,14 @@ fn section_owner(scope: &SyntaxNode) -> Option<SyntaxNode> {
         .ancestors()
         .find(|node| !matches!(node.kind(), CONDITIONAL_BRANCH | CONDITIONAL_REGION))?;
     match owner.kind() {
-        MODULE_DECL | INTERFACE_DECL => Some(owner),
+        MODULE_DECL | INTERFACE_DECL | PACKAGE_DECL => Some(owner),
+        ARG_LIST
+            if owner
+                .parent()
+                .is_some_and(|node| matches!(node.kind(), INSTANCE | INSTANTIATION)) =>
+        {
+            Some(owner)
+        }
         PORT_LIST | PARAM_PORT_LIST
             if owner
                 .parent()
@@ -555,6 +601,17 @@ fn region_kind(
         // A non-ANSI declaration moves as one verbatim item. Its
         // region boundaries both fall outside that item.
         (MODULE_DECL | INTERFACE_DECL, PORT_DECL) => (!crate::rules::skipped(item)).then_some(kind),
+        (MODULE_DECL | INTERFACE_DECL, VERBATIM) if crate::rules::macro_declarator(item) => {
+            Some(kind)
+        }
+        (MODULE_DECL | INTERFACE_DECL, MACRO_CALL)
+            if item
+                .next_sibling()
+                .as_ref()
+                .is_some_and(crate::rules::macro_declarator) =>
+        {
+            Some(kind)
+        }
         // The parser reads the optional `;` after a macro as a separate statement.
         (MODULE_DECL | INTERFACE_DECL, EXPR_STMT)
             if crate::rules::is_empty_stmt(item)
@@ -564,8 +621,15 @@ fn region_kind(
         {
             Some(kind)
         }
+        (ARG_LIST, ARG)
+            if first_significant(item)
+                .is_some_and(|t| t.kind() == DOT && !verbatim.contains(offset(&t).start)) =>
+        {
+            Some(kind)
+        }
         (PORT_LIST, PORT)
         | (PARAM_PORT_LIST, PARAM_DECL)
+        | (PACKAGE_DECL, VAR_DECL | PARAM_DECL | TYPEDEF)
         | (
             MODULE_DECL | INTERFACE_DECL,
             VAR_DECL | PARAM_DECL | CONTINUOUS_ASSIGN | PROCEDURAL_BLOCK | MACRO_CALL,

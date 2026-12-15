@@ -36,7 +36,7 @@ logic missing_space;
 int count;
 endinterface
 
-// An explicit heading does not group procedural statements or connections.
+// A marked heading groups connections but leaves procedural statements alone.
 module other;
 initial begin
 // > Stimulus

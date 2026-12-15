@@ -9,7 +9,7 @@ pub(crate) const TINY: &str = "\
 module tiny #(
   parameter int unsigned Width = 8
 ) (
-  input  logic [Width-1:0] a_i,
+  input  logic [Width-1:0] a_i ,
   output logic [Width-1:0] z_o
 );
   assign z_o = ~a_i;

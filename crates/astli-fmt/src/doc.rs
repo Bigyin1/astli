@@ -18,7 +18,7 @@
 
 use std::rc::Rc;
 
-use crate::align::{Cell, Column, Continuation, align};
+use crate::align::{Cell, Column, Continuation, Padding, align};
 use crate::verbatim::columns;
 
 /// A document to lay out.
@@ -35,6 +35,9 @@ pub(crate) enum Doc {
     SoftLine,
     /// A line break, which no enclosing group can be flat around.
     HardLine,
+    /// A preserved expression break. A fill must not pack the first line
+    /// of this expression after the previous argument on a second pass.
+    ExprLine,
     /// A line break with one empty line after it. Two never make two empty
     /// lines: they merge like any other separation.
     BlankLine,
@@ -59,14 +62,19 @@ pub(crate) enum Doc {
     /// Shared, since a [`Doc::Prefer`] holds the same parts in both of its
     /// layouts, and a copy for each would double with every level of nesting.
     Fill(Rc<[Doc]>),
-    /// Rows whose cells line up, with an ID for each group of rows. A strict
-    /// table keeps a row that sticks out far past the others in its columns.
-    Table(Box<Doc>, bool, usize),
+    /// Rows with a shared padding policy and an ID for each group of rows.
+    Table(Box<Doc>, Padding, usize),
     /// Selects a group of the enclosing table or leaves the rows outside it.
     TableRows(Box<Doc>, Option<usize>),
+    /// Only participate in the surrounding table if this row prints on one line.
+    InlineRow(Box<Doc>),
     /// The end of a cell in the given column of the innermost enclosing
     /// table. Outside one, it is nothing.
     Cell(usize),
+    /// A cell only when the group's optional line breaks are taken.
+    BreakCell(usize),
+    /// A declaration or connection cell with a specific alignment rule.
+    Mark(Column),
     /// A comment that ends its line, which no group measures: it may pass
     /// the width, since breaking the code before it would not shorten it.
     /// It starts the last column of the innermost enclosing table.
@@ -109,18 +117,22 @@ impl Doc {
     }
 
     pub(crate) fn table(doc: Doc) -> Doc {
-        Doc::Table(Box::new(doc), false, 1)
+        Doc::Table(Box::new(doc), Padding::Normal, 1)
+    }
+
+    pub(crate) fn declaration_table(doc: Doc) -> Doc {
+        Doc::Table(Box::new(doc), Padding::Declaration, 1)
     }
 
     pub(crate) fn strict_table(doc: Doc) -> Doc {
-        Doc::Table(Box::new(doc), true, 1)
+        Doc::Table(Box::new(doc), Padding::Unlimited, 1)
     }
 
     pub(crate) fn table_groups(doc: Doc, groups: usize) -> Doc {
         if groups == 0 {
             doc
         } else {
-            Doc::Table(Box::new(doc), false, groups)
+            Doc::Table(Box::new(doc), Padding::Normal, groups)
         }
     }
 
@@ -271,8 +283,8 @@ struct Command<'a> {
     /// What the lines it breaks are aligned under, if anything.
     anchor: Option<Anchor>,
     mode: Mode,
-    /// The innermost table it is in, and whether that is strict.
-    table: Option<(usize, bool)>,
+    /// The innermost table and its padding policy.
+    table: Option<(usize, Padding)>,
     doc: Work<'a>,
 }
 
@@ -315,6 +327,9 @@ struct Printer {
     indent: usize,
     /// The extra indentation inside all open comment regions.
     region_indent: usize,
+    /// Heading IDs from the outermost to the current region.
+    regions: Vec<usize>,
+    headings: usize,
     /// The empty lines that have split alignment tables so far.
     block: usize,
     /// The tables entered so far.
@@ -327,7 +342,7 @@ struct Printer {
     cells: Vec<Cell>,
     /// The cells that end at the start of the line not yet written, each
     /// with nothing in it.
-    leading: Vec<(usize, bool, Column)>,
+    leading: Vec<(usize, Padding, Column)>,
     continuations: Vec<Continuation>,
     /// Whether this is a trial printing, which runs no trials of its own.
     trial: bool,
@@ -344,6 +359,8 @@ impl Printer {
             line: 0,
             indent: 0,
             region_indent: 0,
+            regions: Vec::new(),
+            headings: 0,
             block: 0,
             tables: 0,
             anchor: None,
@@ -379,7 +396,7 @@ impl Printer {
                 Doc::Space => self.space(),
                 Doc::Line if mode == Mode::Flat => self.space(),
                 Doc::SoftLine if mode == Mode::Flat => {}
-                Doc::Line | Doc::SoftLine | Doc::HardLine => {
+                Doc::Line | Doc::SoftLine | Doc::HardLine | Doc::ExprLine => {
                     self.lines(1, command.line_indent(self.region_indent), anchor)
                 }
                 Doc::BlankLine => self.lines(2, command.line_indent(self.region_indent), anchor),
@@ -428,11 +445,11 @@ impl Printer {
                     };
                     stack.push(doc);
                 }
-                Doc::Table(doc, strict, groups) => {
+                Doc::Table(doc, padding, groups) => {
                     let first = self.tables + 1;
                     self.tables += groups;
                     stack.push(Command {
-                        table: Some((first, *strict)),
+                        table: Some((first, *padding)),
                         ..command.inner(doc)
                     });
                 }
@@ -441,11 +458,37 @@ impl Printer {
                         table: command
                             .table
                             .zip(*group)
-                            .map(|((first, strict), group)| (first + group, strict)),
+                            .map(|((first, padding), group)| (first + group, padding)),
                         ..command.inner(doc)
                     });
                 }
+                Doc::InlineRow(row) => {
+                    let start = self.cells.len();
+                    let first = self.line
+                        + match self.gap {
+                            Gap::Lines { count, .. } => count,
+                            _ => 0,
+                        };
+                    self.run(vec![command.inner(row)], 0);
+                    if self.line != first
+                        && let Some((table, _)) = command.table
+                    {
+                        // Isolate wrapped rows without disturbing nested tables.
+                        self.tables += 1;
+                        for cell in &mut self.cells[start..] {
+                            if cell.table == table {
+                                cell.table = self.tables;
+                            }
+                        }
+                    }
+                }
+                Doc::Mark(index) => self.cell(command.table, *index),
                 Doc::Cell(index) => self.cell(command.table, Column::At(*index)),
+                Doc::BreakCell(index) => {
+                    if mode == Mode::Break {
+                        self.cell(command.table, Column::At(*index));
+                    }
+                }
                 Doc::Trailing(doc) => {
                     self.cell(command.table, Column::Comment);
                     // What it passes the width by does not cramp a trial.
@@ -456,10 +499,14 @@ impl Printer {
                 Doc::StartRegion(text) => {
                     self.lines(1, command.line_indent(self.region_indent), anchor);
                     self.text(text);
+                    self.headings += 1;
+                    self.regions.push(self.headings);
                     self.region_indent += self.layout.indent;
                     self.lines(1, command.line_indent(self.region_indent), anchor);
                 }
                 Doc::EndRegions(count) => {
+                    self.regions
+                        .truncate(self.regions.len().saturating_sub(*count));
                     self.region_indent -= count * self.layout.indent;
                     self.lines(1, command.line_indent(self.region_indent), command.anchor);
                 }
@@ -605,7 +652,12 @@ impl Printer {
                     }
                     continue;
                 }
-                Doc::SoftLine | Doc::Cell(_) | Doc::Trailing(_) => continue,
+                Doc::SoftLine
+                | Doc::Cell(_)
+                | Doc::BreakCell(_)
+                | Doc::Mark(_)
+                | Doc::Trailing(_) => continue,
+                Doc::ExprLine => return mode == Mode::Break,
                 Doc::HardLine | Doc::BlankLine | Doc::StartRegion(_) | Doc::EndRegions(_) => {
                     return mode == Mode::Break || first_line;
                 }
@@ -615,6 +667,7 @@ impl Printer {
                 | Doc::Margin(inner)
                 | Doc::Align(inner)
                 | Doc::Table(inner, _, _)
+                | Doc::InlineRow(inner)
                 | Doc::TableRows(inner, _) => {
                     todo.push((mode, inner));
                     continue;
@@ -650,12 +703,12 @@ impl Printer {
     /// Notes where a cell of `table` ends: after the last text, and before
     /// any separation still pending. A cell at the start of a line is empty,
     /// and ends after the indentation once that is written.
-    fn cell(&mut self, table: Option<(usize, bool)>, index: Column) {
-        let Some((table, strict)) = table else {
+    fn cell(&mut self, table: Option<(usize, Padding)>, index: Column) {
+        let Some((table, padding)) = table else {
             return;
         };
         if let Gap::Lines { .. } = self.gap {
-            self.leading.push((table, strict, index));
+            self.leading.push((table, padding, index));
             return;
         }
         // The space that ends an escaped identifier separates it from what
@@ -663,9 +716,11 @@ impl Printer {
         let space = usize::from(self.out.ends_with(' '));
         self.cells.push(Cell {
             table,
-            strict,
+            padding,
             index,
             block: self.block,
+            region: self.regions.last().copied().unwrap_or_default(),
+            parent: self.regions.iter().rev().nth(1).copied(),
             line: self.line,
             offset: self.out.len() - space,
             column: self.column - space,
@@ -748,12 +803,14 @@ impl Printer {
                 self.out.extend(std::iter::repeat_n(' ', indent));
                 self.column = indent;
                 self.indent = indent;
-                for (table, strict, index) in std::mem::take(&mut self.leading) {
+                for (table, padding, index) in std::mem::take(&mut self.leading) {
                     self.cells.push(Cell {
                         table,
-                        strict,
+                        padding,
                         index,
                         block: self.block,
+                        region: self.regions.last().copied().unwrap_or_default(),
+                        parent: self.regions.iter().rev().nth(1).copied(),
                         line: self.line,
                         offset: self.out.len(),
                         column: indent,

@@ -1,9 +1,9 @@
 module dff (
-  input  a,
-         b,
-         clk,
-         d,
-  output q,
+  input  a   ,
+         b   ,
+         clk ,
+         d   ,
+  output q   ,
          y
 );
   specify

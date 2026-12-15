@@ -436,7 +436,7 @@ fn a_virtual_root_holds_no_files_and_stands_for_its_members() {
 /// `indent`.
 fn blocking_flop(name: &str, indent: &str) -> String {
     format!(
-        "module {name} (\n{indent}input  logic clk_i,\n{indent}input  logic d_i,\n\
+        "module {name} (\n{indent}input  logic clk_i ,\n{indent}input  logic d_i   ,\n\
          {indent}output logic q_o\n);\n{indent}always_ff @(posedge clk_i) q_o = d_i;\nendmodule\n"
     )
 }
@@ -466,9 +466,10 @@ fn a_member_formats_and_lints_over_the_workspace_roots_style() {
         "ws/ip/dma/dma.sv",
         "module dma;\n   cells u_cells ();\nendmodule\n",
     );
+    // A call rejoins at the default width. Binary expressions keep explicit breaks.
     fixture.file(
         "ws/ip/dma/w.sv",
-        "module w;\n   assign out = first &\n                second &\n                third;\n\
+        "module w;\n   assign out = f(\n         first, second, third\n   );\n\
          endmodule\n",
     );
     fixture.file("ws/ip/dma/old.sv", "module old;\n   reg r;\nendmodule\n");

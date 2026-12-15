@@ -48,8 +48,7 @@ astli fmt -              # stdin to stdout
   place.** To format text you are holding, pipe it through `astli fmt -`. To
   see what would change, use `--check` or `--diff`.
 - Set `width`, `indent`, `max-pad` and `exclude` under `[fmt]` in
-  `astli.toml`. Use `comment-regions = true` for
-  [foldable declaration groups](https://astli.dev/formatting/#comment-regions).
+  `astli.toml`. Nested declaration and connection groups work by default.
 - Format code after writing it rather than hand-aligning it: astli aligns
   declarations, ports, assignments and trailing comments into columns, and a
   blank line starts a new alignment group.

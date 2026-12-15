@@ -5,7 +5,7 @@ module mixed;
     // Data
       logic [7:0] data;
   // End of data
-  logic           outside;
+  logic outside;
 
   // region Flat pairs are ordinary comments
   logic flat;
@@ -15,10 +15,10 @@ endmodule
 module uneven;
   // Only the first item is inside the fold.
     logic a;
-  logic   b;
-  logic   c;
+  logic b ;
+  logic c ;
 
   // A later deeper item does not create a fold.
-  logic d;
-  logic e;
+  logic d ;
+  logic e ;
 endmodule

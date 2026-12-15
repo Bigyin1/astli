@@ -20,13 +20,21 @@ fn style_prints_rules_and_a_config_without_reading_the_manifest() {
     for rule in [
         "lowRISC",
         "Named connections align",
+        "Leading commas",
+        "Trailing port commas",
+        "2 × max-pad",
+        ",.awvalid_i",
+        "Each packed dimension",
+        "Inline assignments in an `if` / `else if` chain",
+        "(* astli_fmt_skip *)",
         "## Expressions",
         "// > Heading",
-        "comment-regions = true",
+        "Nested comment regions are always enabled",
     ] {
         assert!(text.contains(rule), "style omits {rule:?}");
     }
     assert!(!text.contains("## Design"));
+    assert!(!text.contains("comment-regions"));
 }
 
 #[test]
@@ -36,7 +44,7 @@ fn init_creates_a_config_that_formats_comment_regions() {
     assert!(output.status.success());
     let config = fs::read_to_string(fixture.path().join(MANIFEST)).unwrap();
     assert!(config.starts_with("[fmt]\n"));
-    assert!(config.contains("comment-regions = true\n"));
+    assert!(!config.contains("comment-regions"));
 
     let file = fixture.file(
         "top.sv",

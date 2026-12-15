@@ -7,9 +7,9 @@
 //! the same place on every row, columns taken left to right. A row may leave
 //! out a column, or leave one empty: a cell at the start of a line holds
 //! nothing, and has no space after it either. An empty line ends a table and
-//! starts another; any other line between two rows, such as a comment, leaves
-//! it whole. Unless the table is strict, a column lines up only among
-//! consecutive rows that need no more than `max_pad` of padding for it.
+//! starts another outside regions. Sibling regions share a table across
+//! empty lines. A column lines up among consecutive rows that fit the
+//! table's padding limit.
 //!
 //! A verbatim run moves as a block, and an aligned group's later lines stand
 //! under something on its first, so when padding moves the first line of
@@ -22,10 +22,41 @@
 /// A column of a table.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Column {
+    /// End of an inline `if`, `else if` or `else` header.
+    IfHeader,
+    Direction,
+    /// End of a simple port type or a grouped signal's type before its packed dimensions.
+    BaseType,
+    /// Three marks per dimension: after '[', after ':', before ']'.
+    Packed(usize),
     /// The column a rule numbered, left to right.
     At(usize),
+    Semicolon,
+    PortComma,
+    ClosingParen,
     /// A comment at the end of a line, after every other.
     Comment,
+}
+
+/// Signal and ANSI port declarations often mix scalars with long packed types.
+/// Named connections keep their columns as long as they fit the line.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum Padding {
+    Normal,
+    Declaration,
+    Unlimited,
+}
+
+impl Padding {
+    fn limit(self, column: Column, max_pad: usize) -> usize {
+        match self {
+            Self::Unlimited => usize::MAX,
+            _ if column == Column::IfHeader && max_pad != 0 => usize::MAX,
+            // A port's default value still uses the ordinary limit for `=`.
+            Self::Declaration if column != Column::At(2) => max_pad.saturating_mul(2),
+            _ => max_pad,
+        }
+    }
 }
 
 /// Where the printer wrote the end of a cell.
@@ -33,12 +64,15 @@ pub(crate) enum Column {
 pub(crate) struct Cell {
     /// The table the cell is in, unique within one printing.
     pub table: usize,
-    /// Whether the table keeps a row that sticks out.
-    pub strict: bool,
+    /// How far this table's columns may move.
+    pub padding: Padding,
     /// The column of the table the cell ends.
     pub index: Column,
     /// How many empty lines were printed before the cell.
     pub block: usize,
+    /// Siblings share names and connections, but keep local dimensions and terminators.
+    pub region: usize,
+    pub parent: Option<usize>,
     /// The line it is on.
     pub line: usize,
     /// Where the padding goes, in bytes.
@@ -81,7 +115,15 @@ pub(crate) fn align(
     max_pad: usize,
 ) -> String {
     // Stable, so each table's rows stay in the order they were printed.
-    cells.sort_by_key(|cell| (cell.table, cell.block));
+    let group = |cell: &Cell| {
+        let block = if cell.region == 0 {
+            Some(cell.block)
+        } else {
+            None
+        };
+        (cell.table, cell.parent, block)
+    };
+    cells.sort_by_key(group);
     cells.retain(|cell| !matches!(out.as_bytes().get(cell.offset), Some(b'\n' | b'\r')));
     let mut comments: Vec<usize> = (cells.iter())
         .filter(|cell| cell.index == Column::Comment)
@@ -90,7 +132,7 @@ pub(crate) fn align(
     comments.sort_unstable();
 
     let mut pads: Vec<(usize, usize)> = Vec::new();
-    for run in cells.chunk_by(|a, b| (a.table, a.block) == (b.table, b.block)) {
+    for run in cells.chunk_by(|a, b| group(a) == group(b)) {
         let rows: Vec<&[Cell]> = run.chunk_by(|a, b| a.line == b.line).collect();
         let text = Text {
             out: &out,
@@ -99,7 +141,14 @@ pub(crate) fn align(
             width,
             max_pad,
         };
-        table(&rows, &text, &mut pads);
+        // A wrapped branch or an intervening comment breaks an inline chain.
+        if run[0].index == Column::IfHeader {
+            for group in rows.chunk_by(|a, b| a[0].line + 1 == b[0].line) {
+                table(group, &text, &mut pads);
+            }
+        } else {
+            table(&rows, &text, &mut pads);
+        }
     }
     pads.retain(|&(_, pad)| pad > 0);
     if pads.is_empty() {
@@ -126,8 +175,7 @@ struct Text<'a> {
     /// Where each comment at the end of a line starts, in bytes, in order.
     comments: &'a [usize],
     width: usize,
-    /// The most padding a cell other than a comment takes, unless its table
-    /// is strict.
+    /// Base limit before applying the table's padding policy.
     max_pad: usize,
 }
 
@@ -163,12 +211,20 @@ impl Text<'_> {
 /// on either side of it line up among themselves, and so do consecutive rows
 /// that cannot, so no row is left out of the columns around it.
 fn table(rows: &[&[Cell]], text: &Text, pads: &mut Vec<(usize, usize)>) {
-    let row_pads = targets(rows, text.max_pad);
+    let mut row_pads = targets(rows, text.max_pad, true);
+    // Keep the name column when combining the widest bounds costs too much.
+    if rows.iter().zip(&row_pads).any(|(row, pads)| {
+        row.iter().zip(pads).any(|(cell, pad)| {
+            matches!(cell.index, Column::BaseType | Column::Packed(_)) && *pad > 0
+        }) && !complete(row, fitting(row, pads, text))
+    }) {
+        row_pads = targets(rows, text.max_pad, false);
+    }
     let cells: Vec<usize> = (rows.iter().zip(&row_pads))
         .map(|(row, row_pads)| fitting(row, row_pads, text))
         .collect();
     let whole: Vec<bool> = (rows.iter().zip(&cells))
-        .map(|(row, &cells)| cells >= row.iter().filter(|it| it.index != Column::Comment).count())
+        .map(|(row, &cells)| complete(row, cells))
         .collect();
     if whole.iter().any(|&it| it) && whole.iter().any(|&it| !it) {
         let mut at = 0;
@@ -178,7 +234,6 @@ fn table(rows: &[&[Cell]], text: &Text, pads: &mut Vec<(usize, usize)>) {
         }
         return;
     }
-    let mut row_pads = row_pads;
     let mut cells = cells;
     comments(rows, &mut row_pads, &mut cells, text);
     for ((row, row_pads), cells) in rows.iter().zip(&row_pads).zip(cells) {
@@ -195,6 +250,17 @@ fn table(rows: &[&[Cell]], text: &Text, pads: &mut Vec<(usize, usize)>) {
                 .take(cells),
         );
     }
+}
+
+// Optional padding just before punctuation must not split an otherwise
+// aligned table when a line is already at the width limit.
+fn complete(row: &[Cell], cells: usize) -> bool {
+    row[cells..].iter().all(|cell| {
+        matches!(
+            cell.index,
+            Column::Semicolon | Column::PortComma | Column::ClosingParen | Column::Comment
+        )
+    })
 }
 
 /// Lines up the trailing comments of `rows`, whose other cells have taken
@@ -251,8 +317,7 @@ struct Run {
     limit: usize,
 }
 
-/// The column the comment that is `row`'s cell `at` starts at, with the
-/// cells before it padded.
+/// The end of cell `at` with the preceding cells padded.
 fn end(row: &[Cell], row_pads: &[usize], at: usize) -> usize {
     row[at].column + row_pads[..at].iter().sum::<usize>()
 }
@@ -270,21 +335,32 @@ fn room(row: &[Cell], row_pads: &[usize], at: usize, text: &Text) -> Option<usiz
     text.width.checked_sub(later.fold(line, usize::max))
 }
 
+/// In a comment group, scalar and vector names share room for the packed
+/// dimensions. Measure the base type up to the first `[` for the padding
+/// limit. The actual name column still has to fit the line.
+fn packed_start(row: &[Cell], pads: &[usize]) -> Option<usize> {
+    let open = row
+        .iter()
+        .position(|cell| cell.index == Column::Packed(0))?;
+    // The mark follows the opening bracket.
+    Some(end(row, pads, open) - 1)
+}
+
 /// The padding of each cell of each row that lines its columns up, taken
-/// left to right. Unless the table is strict, a column lines up in runs of
-/// consecutive rows whose cells end within `max_pad` of each other, so that
-/// no cell but a comment takes more, and a run that starts in one column
-/// starts in every column after it. An empty cell joins the run it is in
+/// left to right. A column lines up in runs of consecutive rows whose
+/// measured ends are within the column's padding limit of each other.
+/// A run that starts in one column starts in every column after it.
+/// An empty cell joins the run it is in
 /// however far it ends from the others: its padding only indents its line,
 /// and without it what follows would stand in the empty cell's column.
-fn targets(rows: &[&[Cell]], max_pad: usize) -> Vec<Vec<usize>> {
+fn targets(rows: &[&[Cell]], max_pad: usize, packed: bool) -> Vec<Vec<usize>> {
     let mut indices: Vec<Column> = rows
         .iter()
         .flat_map(|row| row.iter().map(|cell| cell.index))
         .collect();
     indices.sort_unstable();
     indices.dedup();
-    let strict = rows.first().is_some_and(|row| row[0].strict);
+    let padding = rows[0][0].padding;
 
     // How far each row's text has moved right, and each cell's padding.
     let mut shifts = vec![0; rows.len()];
@@ -293,6 +369,15 @@ fn targets(rows: &[&[Cell]], max_pad: usize) -> Vec<Vec<usize>> {
     let mut starts = vec![false; rows.len()];
     let mut row_pads: Vec<Vec<usize>> = rows.iter().map(|row| vec![0; row.len()]).collect();
     for index in indices {
+        let dimension = matches!(index, Column::BaseType | Column::Packed(_));
+        if (!packed && dimension) || matches!(index, Column::Packed(n) if n % 3 == 2) {
+            continue;
+        }
+        let terminator = matches!(index, Column::Semicolon | Column::PortComma);
+        let local = terminator || dimension;
+        let grouped_names = max_pad != 0
+            && matches!(padding, Padding::Declaration)
+            && matches!(index, Column::At(0 | 1));
         // The rows with a cell in the column, where it is, and where it ends.
         let ends: Vec<(usize, usize, usize)> = (rows.iter().zip(&shifts).enumerate())
             .filter_map(|(row_at, (row, shift))| {
@@ -300,35 +385,83 @@ fn targets(rows: &[&[Cell]], max_pad: usize) -> Vec<Vec<usize>> {
                 // Each end one further right, the space after it, so that an
                 // empty cell's needs no column left of the line.
                 let space = usize::from(!row[at].empty);
-                Some((row_at, at, row[at].column + space + shift))
+                // Insert padding *before* a bound, measuring up to the next
+                // separator. The colon itself is included on every left bound.
+                let end = match index {
+                    // Outside comment groups only ports align the start of their ranges.
+                    Column::BaseType
+                        if row[at].region == 0 && row[0].index != Column::Direction =>
+                    {
+                        return None;
+                    }
+                    Column::Packed(n) if n % 3 != 2 => {
+                        let next = row.get(at + 1)?;
+                        if next.index != Column::Packed(n + 1) {
+                            return None;
+                        }
+                        next.column
+                    }
+                    Column::PortComma if row[0].index != Column::Direction => return None,
+                    Column::ClosingParen if row[0].index != Column::At(0) => return None,
+                    _ => row[at].column,
+                };
+                Some((row_at, at, end + space + shift))
             })
             .collect();
+        let limit = padding
+            .limit(index, max_pad)
+            .saturating_sub(usize::from(terminator));
         let mut from = 0;
         while from < ends.len() {
-            // Where the run's cells end, and those of them with something in.
+            // Actual target column and the span subject to the padding limit.
             let mut last = 0;
             let mut held: Option<(usize, usize)> = None;
             let mut to = from;
             while let Some(&(row_at, at, end)) = ends.get(to) {
-                let empty = rows[row_at][at].empty;
-                let limited = !strict && index != Column::Comment && !empty;
+                if local && rows[row_at][at].region != rows[ends[from].0][0].region {
+                    break;
+                }
+                // Align bounds only when their opening brackets or colons
+                // line up, including after a change of type or signedness.
+                if matches!(index, Column::Packed(_)) {
+                    let (first, pos, _) = ends[from];
+                    if rows[row_at][at].column + shifts[row_at]
+                        != rows[first][pos].column + shifts[first]
+                    {
+                        break;
+                    }
+                }
+                let row = rows[row_at];
+                let empty = row[at].empty;
+                let measured = if grouped_names && row[at].region != 0 {
+                    packed_start(&row[..at], &row_pads[row_at]).unwrap_or(end)
+                } else {
+                    end
+                };
+                let limited = index != Column::Comment && !empty;
                 if to > from && limited {
                     let started = starts[ends[to - 1].0 + 1..=row_at].contains(&true);
-                    let far =
-                        held.is_some_and(|(first, last)| last.max(end) - first.min(end) > max_pad);
+                    let far = held.is_some_and(|(first, last)| {
+                        last.max(measured) - first.min(measured) > limit
+                    });
                     if started || far {
                         break;
                     }
                 }
                 if !empty {
-                    held = Some(
-                        held.map_or((end, end), |(first, last)| (first.min(end), last.max(end))),
-                    );
+                    held = Some(held.map_or((measured, measured), |(first, last)| {
+                        (first.min(measured), last.max(measured))
+                    }));
                 }
                 last = last.max(end);
                 to += 1;
             }
-            starts[ends[from].0] |= from > 0;
+            if !local {
+                starts[ends[from].0] |= from > 0;
+            }
+            if terminator && max_pad > 0 && (index == Column::PortComma || to - from > 1) {
+                last += 1;
+            }
             // A wholly empty column has no text to line up with. Padding
             // it would turn the deepest row's indentation into every row's.
             if held.is_some() {

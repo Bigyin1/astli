@@ -4,9 +4,10 @@
 use astli_syntax::{SyntaxElement, SyntaxKind::*, SyntaxNode};
 use rowan::NodeOrToken;
 
-use super::list::is_arg_list;
+use super::list::{is_arg_list, is_header_port};
 use super::preproc::is_preproc;
 use super::{Writer, separation, significant_children};
+use crate::align::Column;
 use crate::doc::Doc;
 
 impl Writer<'_> {
@@ -169,11 +170,29 @@ impl Writer<'_> {
             return self.verbatim(decl);
         };
         let (head, names) = children.split_at(names);
+        let rest = match names.split_last() {
+            Some((semi, vars))
+                if aligned
+                    && decl.kind() == VAR_DECL
+                    && semi.kind() == SEMICOLON
+                    && vars
+                        .iter()
+                        .filter_map(SyntaxElement::as_node)
+                        .all(|var| !var.children_with_tokens().any(|it| it.kind() == EQ)) =>
+            {
+                Doc::concat([
+                    self.spaced(vars),
+                    Doc::Mark(Column::Semicolon),
+                    self.element(semi),
+                ])
+            }
+            _ => self.spaced(names),
+        };
         Doc::concat([
             self.spaced(head),
             if aligned { Doc::Cell(0) } else { Doc::nil() },
             Doc::Space,
-            self.spaced(names),
+            rest,
         ])
     }
 
@@ -344,7 +363,7 @@ impl Writer<'_> {
             let qualifiers = self.spaced(&children[..qualifiers]);
             return Doc::concat([
                 qualifiers,
-                Doc::Cell(0),
+                Doc::Mark(Column::Direction),
                 space(),
                 Doc::Cell(1),
                 space(),
@@ -359,7 +378,12 @@ impl Writer<'_> {
         if name.kind() != DECLARATOR && !joined {
             return self.verbatim(port);
         }
-        let (qualifiers, kind) = children[..names].split_at(qualifiers);
+        // The parser keeps a net keyword outside TYPE_REF. In a header,
+        // `wire` starts the type column, just as `logic` does.
+        let net = qualifiers > attributes
+            && children[qualifiers - 1].kind().is_net_type()
+            && is_header_port(port);
+        let (qualifiers, kind) = children[..names].split_at(qualifiers - usize::from(net));
         let mut rest = Vec::new();
         // Separation before the first element is the parent's to request.
         if !qualifiers.is_empty() {
@@ -375,7 +399,7 @@ impl Writer<'_> {
         });
         Doc::concat([
             self.spaced(qualifiers),
-            Doc::Cell(0),
+            Doc::Mark(Column::Direction),
             after_cell(qualifiers.is_empty(), rest),
         ])
     }
@@ -394,6 +418,14 @@ impl Writer<'_> {
         }
         let mut docs = Vec::new();
         let mut prev: Option<&SyntaxElement> = None;
+        let parent = type_ref.parent();
+        let packed = matches!(parent.as_ref().map(SyntaxNode::kind), Some(VAR_DECL | PORT));
+        let signal =
+            !self.regions.is_empty() && parent.as_ref().is_some_and(|p| p.kind() == VAR_DECL);
+        let port_type = parent
+            .filter(|it| it.kind() == PORT)
+            .and_then(|port| simple_port_type(&port, &children));
+        let mut dimension = 0;
         for (at, child) in children.iter().enumerate() {
             // A dimension before a `.` selects an element of an interface
             // port array, `bus[0].id_t`, and sits against the port's name.
@@ -401,6 +433,11 @@ impl Writer<'_> {
                 && (children[at..].iter())
                     .find(|it| it.kind() != DIMENSION)
                     .is_some_and(|it| it.kind() == DOT);
+            if port_type == Some(at)
+                || (signal && dimension == 0 && child.kind() == DIMENSION && !select)
+            {
+                docs.push(Doc::Mark(Column::BaseType));
+            }
             let tight = prev.is_some_and(|prev| {
                 (prev.kind() == DIMENSION && child.kind() == DIMENSION)
                     || prev.kind() == DOT
@@ -411,10 +448,55 @@ impl Writer<'_> {
                 true => Doc::nil(),
                 false => separation(prev, child),
             });
-            docs.push(self.element(child));
+            if packed
+                && !select
+                && let NodeOrToken::Node(node) = child
+                && node.kind() == DIMENSION
+            {
+                docs.push(
+                    self.with_comments(node, |this, node| this.packed_range(node, dimension)),
+                );
+                dimension += 1;
+            } else {
+                docs.push(self.element(child));
+            }
             prev = Some(child);
         }
+        if port_type == Some(children.len()) {
+            docs.push(Doc::Mark(Column::BaseType));
+        }
         Doc::concat(docs)
+    }
+
+    fn packed_range(&mut self, node: &SyntaxNode, index: usize) -> Doc {
+        let children = significant_children(node);
+        let [open, left, colon, right, close] = &children[..] else {
+            return self.dimension(node);
+        };
+        if open.kind() != L_BRACK
+            || colon.kind() != COLON
+            || close.kind() != R_BRACK
+            || left.as_node().is_none()
+            || right.as_node().is_none()
+            || node
+                .descendants_with_tokens()
+                .any(|it| matches!(it.kind(), LINE_COMMENT | BLOCK_COMMENT | VERBATIM))
+        {
+            return self.dimension(node);
+        }
+        let mark = |n| Doc::Mark(Column::Packed(3 * index + n));
+        self.tightly(|this| {
+            Doc::concat([
+                this.element(open),
+                mark(0),
+                this.element(left),
+                this.element(colon),
+                mark(1),
+                this.element(right),
+                mark(2),
+                this.element(close),
+            ])
+        })
     }
 
     /// A name, its unpacked dimensions against it, and its initial value,
@@ -472,6 +554,20 @@ impl Writer<'_> {
         }
         self.tightly(|this| Doc::concat(children.iter().map(|it| this.element(it))))
     }
+}
+
+/// Where a one-word port type ends. For `wire [N:0]` the parser leaves
+/// `wire` on the port itself, so the first dimension starts the type node.
+fn simple_port_type(port: &SyntaxNode, children: &[SyntaxElement]) -> Option<usize> {
+    let net = port
+        .children_with_tokens()
+        .any(|it| it.kind().is_net_type());
+    let end = match (net, children.first()?.kind()) {
+        (false, LOGIC_KW | BIT_KW | REG_KW) => 1,
+        (true, DIMENSION) => 0,
+        _ => return None,
+    };
+    (children[end..].iter().all(|it| it.kind() == DIMENSION) && is_header_port(port)).then_some(end)
 }
 
 /// What follows a cell, aligned if the cell is `empty`: one at the start of

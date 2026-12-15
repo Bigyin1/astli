@@ -3,13 +3,14 @@
 
 use astli_syntax::{
     SyntaxElement, SyntaxKind, SyntaxKind::*, SyntaxNode, SyntaxToken, first_significant,
-    significant_child_tokens,
+    last_significant, significant_child_tokens,
 };
 use rowan::NodeOrToken;
 
-use super::list::is_arg_list;
+use super::list::{is_arg_list, is_header_port};
 use super::stmt::{is_empty_stmt, starts_on_new_line};
 use super::{Writer, separation, significant_children};
+use crate::align::Column;
 use crate::doc::Doc;
 
 impl Writer<'_> {
@@ -175,13 +176,23 @@ impl Writer<'_> {
     }
 
     /// Each of `elements` on lines of its own, and each run of consecutive
-    /// declarations of one kind, of `assign`s, or of assignments with one
-    /// operator a table. So is each run of other items that take a line or
+    /// declarations of one kind, of `assign`s, or of procedural assignments
+    /// a table. So is each run of other items that take a line or
     /// so, such as calls, whose only column is the comment after them; an item
     /// with a body ends it. A comma stays on the line of the item before it,
     /// and in its table; any other token would be stray. Each item starts
     /// with `line`, which breaks it from what is before it.
     pub(super) fn items(&mut self, elements: &[SyntaxElement], line: &Doc) -> Doc {
+        if let Some(arg) = elements
+            .iter()
+            .filter(|it| it.kind() == ARG)
+            .filter_map(SyntaxElement::as_node)
+            .find(|arg| first_significant(arg).is_some_and(|t| t.kind() == DOT))
+            && super::is_connection(arg)
+            && let Some(scope) = arg.parent()
+        {
+            return self.connection_rows(elements, super::comma_first(&scope));
+        }
         // A single item without a table can go straight to its layout rule.
         // In particular, nested scopes need no frame for building runs.
         if let [element @ NodeOrToken::Node(item)] = elements
@@ -214,6 +225,15 @@ impl Writer<'_> {
 
     fn regular_items(&mut self, elements: &[SyntaxElement], line: &Doc) -> Doc {
         let mut docs = Vec::new();
+        let ansi = ansi_ports(elements);
+        let table = |(run, rows)| {
+            let doc = Doc::concat(rows);
+            if run == Run::Of(VAR_DECL) || (ansi && run == Run::Of(PORT)) {
+                Doc::declaration_table(doc)
+            } else {
+                Doc::table(doc)
+            }
+        };
         // What the run is made of, and what it wrote.
         let mut run: Option<(Run, Vec<Doc>)> = None;
         let mut prev: Option<&SyntaxElement> = None;
@@ -239,12 +259,27 @@ impl Writer<'_> {
                 {
                     self.node(item)
                 }
+                NodeOrToken::Node(item) if macro_declarator(item) => {
+                    Doc::concat([Doc::Space, self.node(item)])
+                }
+                NodeOrToken::Node(item)
+                    if item.kind() == MACRO_CALL
+                        && item.next_sibling().as_ref().is_some_and(macro_declarator) =>
+                {
+                    self.item(item, line, |this, node| this.verbatim(node))
+                }
                 NodeOrToken::Node(item) => self.item(item, line, Self::layout),
                 NodeOrToken::Token(comma) if comma.kind() == COMMA && at == 0 => {
                     Doc::concat([line.clone(), self.token(comma), Doc::Space])
                 }
                 // A list that stays on one line has a space after each comma.
                 NodeOrToken::Token(comma) if comma.kind() == COMMA => {
+                    if ansi
+                        && prev.is_some_and(|it| it.kind() == PORT)
+                        && let Some((Run::Of(PORT), rows)) = &mut run
+                    {
+                        rows.push(Doc::Mark(Column::PortComma));
+                    }
                     Doc::concat([self.token(comma), Doc::Space])
                 }
                 // The `;` after a property is written after its last line.
@@ -259,11 +294,19 @@ impl Writer<'_> {
                 _ => run_of(element),
             };
             let joins = run.as_ref().is_some_and(|(run, _)| {
-                of == Some(*run) || matches!(element.kind(), COMMA | SEMICOLON)
+                of == Some(*run)
+                    || matches!(element.kind(), COMMA | SEMICOLON)
+                    || (*run == Run::Of(VAR_DECL)
+                        && (element.kind() == MACRO_CALL
+                            || element.as_node().is_some_and(|node| {
+                                macro_declarator(node)
+                                    || (is_empty_stmt(node)
+                                        && prev.is_some_and(|it| it.kind() == MACRO_CALL))
+                            })))
             });
             if !joins {
-                if let Some((_, rows)) = run.take() {
-                    docs.push(Doc::table(Doc::concat(rows)));
+                if let Some(previous) = run.take() {
+                    docs.push(table(previous));
                 }
                 run = of.map(|of| (of, Vec::new()));
             }
@@ -273,8 +316,8 @@ impl Writer<'_> {
             }
             prev = Some(element);
         }
-        if let Some((_, rows)) = run {
-            docs.push(Doc::table(Doc::concat(rows)));
+        if let Some(last) = run {
+            docs.push(table(last));
         }
         Doc::concat(docs)
     }
@@ -282,7 +325,7 @@ impl Writer<'_> {
     /// An item after `line`, on lines of its own if that breaks, and after an
     /// empty line if it had one. An attribute on it can ask for it to be
     /// written as it was read.
-    fn item(
+    pub(super) fn item(
         &mut self,
         item: &SyntaxNode,
         line: &Doc,
@@ -316,12 +359,42 @@ impl Writer<'_> {
             .iter()
             .filter_map(SyntaxElement::as_node)
             .map(|stmt| {
-                let tables = groups.for_statement(stmt);
-                self.item(stmt, line, |this, stmt| this.if_stmt(stmt, Some(tables)))
+                self.item(stmt, line, |this, stmt| {
+                    this.if_stmt(stmt, Some(&mut groups))
+                })
             });
         let doc = Doc::concat(rows);
         Doc::table_groups(doc, groups.count)
     }
+}
+
+/// A direction or a type distinguishes an ANSI list from a list of names.
+/// Subsequent ports can inherit both and still share the comma column.
+fn ansi_ports(elements: &[SyntaxElement]) -> bool {
+    elements
+        .iter()
+        .filter(|it| it.kind() == PORT)
+        .filter_map(SyntaxElement::as_node)
+        .find(|port| {
+            port.children_with_tokens().any(|it| {
+                matches!(it.kind(), INPUT_KW | OUTPUT_KW | INOUT_KW | TYPE_REF)
+                    || it.kind().is_net_type()
+            })
+        })
+        .is_some_and(is_header_port)
+}
+
+/// The parser can read a macro type and the rest of its declaration as
+/// two siblings. Keep the opaque suffix on the same line as the call.
+pub(crate) fn macro_declarator(node: &SyntaxNode) -> bool {
+    node.kind() == VERBATIM
+        && node
+            .prev_sibling()
+            .is_some_and(|prev| prev.kind() == MACRO_CALL)
+        && last_significant(node).is_some_and(|token| token.kind() == SEMICOLON)
+        && !node.text().contains_char('\n')
+        && first_significant(node)
+            .is_some_and(|token| matches!(token.kind(), IDENT | ESCAPED_IDENT | L_BRACK))
 }
 
 /// What a run of items that line up is made of.
@@ -329,8 +402,8 @@ impl Writer<'_> {
 enum Run {
     /// Declarations of one kind, or `assign`s, in columns.
     Of(SyntaxKind),
-    /// Assignment statements with one operator, lined up on it.
-    Assign(SyntaxKind),
+    /// Assignment statements lined up on the start of the operator.
+    Assign,
     /// Items of a line or so each, with a column for comments alone.
     Lines,
 }
@@ -343,7 +416,8 @@ fn run_of(element: &SyntaxElement) -> Option<Run> {
     match item.kind() {
         kind @ (VAR_DECL | PARAM_DECL | PORT | STRUCT_MEMBER | ENUM_VARIANT | CONTINUOUS_ASSIGN
         | PROCEDURAL_ASSIGN | BINS | DEFPARAM | UDP_ENTRY) => Some(Run::Of(kind)),
-        EXPR_STMT => Some(assignment_operator(item).map_or(Run::Lines, Run::Assign)),
+        EXPR_STMT if is_assignment(item) => Some(Run::Assign),
+        EXPR_STMT => Some(Run::Lines),
         RETURN_STMT | DISABLE_STMT | IMPORT_DECL | MACRO_CALL | CONSTRAINT_EXPR | SOLVE_BEFORE
         | SPECIFY_PATH | TIMING_CHECK | PULSE_DECL => Some(Run::Lines),
         TYPEDEF
@@ -363,31 +437,51 @@ fn is_alignment_if(element: &SyntaxElement) -> bool {
         .is_some_and(|item| item.kind() == IF_STMT && !skipped(item))
 }
 
-fn assignment_operator(stmt: &SyntaxNode) -> Option<SyntaxKind> {
-    if stmt.kind() != EXPR_STMT {
-        return None;
-    }
-    let assignment = stmt.first_child().filter(|it| it.kind() == ASSIGNMENT)?;
-    significant_children(&assignment).get(1).map(|it| it.kind())
+fn is_assignment(stmt: &SyntaxNode) -> bool {
+    stmt.kind() == EXPR_STMT && stmt.first_child().is_some_and(|it| it.kind() == ASSIGNMENT)
+}
+
+pub(super) enum IfArm {
+    /// Align both the end of the header and the assignment operator.
+    Inline(usize),
+    /// Align only the operator, or leave this body outside the table.
+    Body(Option<usize>),
 }
 
 /// Assignment tables shared by compatible arms of neighboring ifs.
 #[derive(Default)]
-struct IfTables {
-    count: usize,
+pub(super) struct IfTables {
+    pub(super) count: usize,
     arms: [Option<(AssignmentRows, usize)>; 2],
 }
 
 impl IfTables {
-    fn for_statement(&mut self, stmt: &SyntaxNode) -> [Option<usize>; 2] {
-        let mut children = stmt.children();
-        let condition = children.next();
-        let rows = match condition {
-            Some(condition) if condition.kind() == PAREN_EXPR => {
-                std::array::from_fn(|_| children.next().as_ref().and_then(assignment_rows))
-            }
-            _ => [None; 2],
-        };
+    pub(super) fn new_group(&mut self) -> usize {
+        let group = self.count;
+        self.count += 1;
+        group
+    }
+
+    /// Each `else if` continues the previous indented arm. An inline arm
+    /// uses the chain's header column and interrupts the indented run.
+    pub(super) fn chain_arm(&mut self, body: &SyntaxNode, inline: usize) -> IfArm {
+        let rows = assignment_rows(body);
+        let group = rows
+            .filter(|&rows| rows == AssignmentRows::Indented)
+            .map(|rows| self.group(rows, self.arms[0]));
+        self.arms = [group, None];
+        match rows {
+            Some(AssignmentRows::Inline) => IfArm::Inline(inline),
+            _ => IfArm::Body(group.map(|(_, group)| group)),
+        }
+    }
+
+    pub(super) fn for_statement(
+        &mut self,
+        then: &SyntaxNode,
+        otherwise: Option<&SyntaxNode>,
+    ) -> [IfArm; 2] {
+        let rows = [assignment_rows(then), otherwise.and_then(assignment_rows)];
         if let [Some(then), Some(otherwise)] = rows
             && then == otherwise
         {
@@ -399,12 +493,12 @@ impl IfTables {
                 .find(|&(rows, _)| rows == then);
             let group = self.group(then, previous);
             self.arms = [Some(group); 2];
-            return [Some(group.1); 2];
+            return [group.1; 2].map(|id| IfArm::Body(Some(id)));
         }
         std::array::from_fn(|arm| {
             let group = rows[arm].map(|rows| self.group(rows, self.arms[arm]));
             self.arms[arm] = group;
-            group.map(|(_, group)| group)
+            IfArm::Body(group.map(|(_, group)| group))
         })
     }
 
@@ -415,24 +509,16 @@ impl IfTables {
     ) -> (AssignmentRows, usize) {
         match previous {
             Some((before, group)) if before == rows => (rows, group),
-            _ => {
-                let group = self.count;
-                self.count += 1;
-                (rows, group)
-            }
+            _ => (rows, self.new_group()),
         }
     }
 }
 
-/// Assignments with compatible operators and indentation relative to the header.
+/// Assignment indentation relative to the header.
 #[derive(Clone, Copy, PartialEq, Eq)]
-struct AssignmentRows {
-    operator: SyntaxKind,
-    indented: bool,
-}
-
-pub(super) fn compatible_arms(then: &SyntaxNode, otherwise: &SyntaxNode) -> bool {
-    assignment_rows(then).is_some_and(|rows| assignment_rows(otherwise) == Some(rows))
+enum AssignmentRows {
+    Inline,
+    Indented,
 }
 
 fn assignment_rows(body: &SyntaxNode) -> Option<AssignmentRows> {
@@ -440,33 +526,22 @@ fn assignment_rows(body: &SyntaxNode) -> Option<AssignmentRows> {
         return None;
     }
     match body.kind() {
-        EXPR_STMT => Some(AssignmentRows {
-            operator: if_assignment_operator(body)?,
-            indented: starts_on_new_line(body),
+        EXPR_STMT if is_assignment(body) => Some(if starts_on_new_line(body) {
+            AssignmentRows::Indented
+        } else {
+            AssignmentRows::Inline
         }),
         BLOCK if first_significant(body)?.kind() == BEGIN_KW => {
-            let mut rows = body.children().filter(|row| row.kind() != ATTRIBUTES);
-            let first = rows.next()?;
-            let operator = if_assignment_operator(&first)?;
-            if skipped(&first)
-                || !rows.all(|row| if_assignment_operator(&row) == Some(operator) && !skipped(&row))
-            {
-                return None;
-            }
-            Some(AssignmentRows {
-                operator,
-                indented: true,
-            })
+            let mut rows = body
+                .children()
+                .filter(|row| row.kind() != ATTRIBUTES)
+                .peekable();
+            rows.peek()?;
+            rows.all(|row| is_assignment(&row) && !skipped(&row))
+                .then_some(AssignmentRows::Indented)
         }
         _ => None,
     }
-}
-
-fn if_assignment_operator(stmt: &SyntaxNode) -> Option<SyntaxKind> {
-    assignment_operator(stmt).map(|operator| match operator {
-        LT_EQ => EQ,
-        operator => operator,
-    })
 }
 
 /// An empty line if the input has one right before `token`.

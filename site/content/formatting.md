@@ -28,8 +28,7 @@ Project-wide formatting rules can be specified in the `[fmt]` table of your `ast
 [fmt]
 width = 100   # Maximum line length in columns (default: 100)
 indent = 2    # Spaces per indentation level (default: 2)
-max-pad = 12  # Maximum padding spaces inserted to vertically align tokens (default: 12)
-comment-regions = false  # Format indentation-based folds under comment headings
+max-pad = 12  # Base alignment limit in spaces. Signals and ANSI ports allow twice this.
 exclude = ["hw/vendor", "hw/legacy/**/*.sv"]  # Files to leave as they are (default: none)
 ```
 
@@ -39,10 +38,15 @@ A comment at the end of a line doesn't count towards `width`, so code that fits 
 
 ### Comment regions
 
-Set `comment-regions = true` and write a standalone `// > Heading` in
+Comment regions are always active. Remove the old `comment-regions` key
+from existing configurations before formatting.
+
+Write a standalone `// > Heading` in
 a module or interface. It groups ports or parameters in the header, or
 port, signal, or parameter declarations in the body. This includes ports
 declared with `input`, `output`, or `inout` below a non-ANSI header.
+In a package, group parameters, variables or `typedef` declarations.
+Functions and tasks end the group.
 Put a space or tab after `>` and give the heading a name. Indent the
 headings to set their nesting. Astli gives each level the configured
 `indent` step.
@@ -69,12 +73,12 @@ headings to set their nesting. Astli gives each level the configured
     ```systemverilog
     module bridge (
       // > Clocks
-        input logic clk_i,
+        input logic clk_i ,
 
       // > AXI
         // > AW
-          input logic awvalid_i,
-          input logic awready_i,
+          input logic awvalid_i ,
+          input logic awready_i ,
 
       output logic irq_o
     );
@@ -105,8 +109,27 @@ or the enclosing construct's boundary, ends its fold.
 An ordinary heading whose fold would include a skipped item
 uses the usual layout.
 
-Astli's language server supplies folding ranges for these sections when
-`comment-regions` is enabled. VS Code's built-in indentation folding
+Named instance ports and parameters accept the same headings. Sibling
+groups share columns across blank lines. Each parent has its own set of
+columns. A standalone comma after an `` `ifdef `` stays on its own line.
+The first inter-line comma sharing a line with an entry determines the
+style for each list. In a comma-first list, place the heading above the comma.
+
+```systemverilog
+bridge u_bridge (
+   .clk_i (clk)
+  // AXI
+    // AW
+      ,.awvalid_i (valid  )
+      ,.awaddr_i  (address)
+    // W
+      ,.wdata_i   (data   )
+  ,.irq_o (irq)
+);
+```
+
+Astli's language server supplies folding ranges for these sections.
+VS Code's built-in indentation folding
 also recognizes the formatted sections with `editor.foldingStrategy`
 set to `"indentation"`.
 
@@ -123,7 +146,15 @@ A directory excludes everything under it. An excluded file is left alone even wh
 
 `exclude` also lets an existing project adopt `astli fmt` a directory at a time: exclude what isn't formatted yet, turn on `astli fmt --check` in CI, and shorten the list as you go.
 
-`max-pad` is the most padding `astli` inserts to line a token up with the lines around it. `0` aligns only what already lines up, and a value of `width` or more aligns regardless of distance. The default, 12, aligns related declarations without pushing a whole block to the right because one name is long.
+`max-pad` sets the base limit per column, 12 spaces by default. Signal declarations
+and ANSI ports in module and interface headers allow `2 × max-pad` (24 spaces
+by default) for types, packed bounds, names, commas and semicolons. Numeric
+and symbolic bounds can share a column. In comment regions, the name column
+reserves room for packed ranges separately, so a scalar can align with a
+wide multidimensional bus. Base type differences still count towards the
+limit and the padded code must fit `width`. Assignment operators and the `=` of
+a default value keep the base limit. Set `max-pad = 0` to disable optional
+padding in these columns.
 
 ## Vertical column alignment
 
@@ -131,17 +162,17 @@ Consecutive declarations and statements of one kind are aligned in columns:
 
 | Element | Alignment Anchor |
 | :--- | :--- |
-| Signal declarations | Variable name |
-| Port lists | Direction (`input`/`output`), data type, port name, and a default's `=` |
+| Signal declarations | Name, first `[` within a signal group, packed bounds per dimension, and semicolon for declarations without an initializer |
+| Port lists | Direction (`input`/`output`/`inout`), data type, port name, a default's `=`, and trailing commas in ANSI module and interface headers |
 | Parameter lists | Parameter keyword, data type, parameter name, and `=` operator |
 | Assignments (`assign`, `<=`, `=`) | Assignment operator |
-| Named instantiations (`.name(...)`) | Opening parenthesis `(` |
+| Named instantiations (`.name(...)`) | Opening `(` and single-line closing `)` |
 | Trailing comments | Comment marker `//` |
 
 ```systemverilog
-logic        valid_q;
-logic [7:0]  data_q;
-int unsigned count;
+logic        valid_q ;
+logic [7:0]  data_q  ;
+int unsigned count   ;
 
 assign ready_o = ~full;
 assign data_o  = data_q; // registered output
@@ -149,7 +180,12 @@ assign data_o  = data_q; // registered output
 
 ### Grouping and breaking alignment runs
 
-A blank line ends a run of aligned lines, so groups separated by one are aligned on their own:
+Sibling port groups share a name column. Each group aligns its own
+trailing commas after any unpacked dimensions or default values, leaving
+at least one space before the comma when the padding and width limits
+allow. A comma that opens a conditional branch stays in that branch.
+
+Outside sibling regions, a blank line ends an alignment run.
 
 === "Input"
 
@@ -172,13 +208,51 @@ A blank line ends a run of aligned lines, so groups separated by one are aligned
 A comment on a line of its own doesn't end the run:
 
 ```systemverilog
-logic        a;
-logic [7:0]  data_q;
+logic        a       ;
+logic [7:0]  data_q  ;
 // Status counter
-int unsigned counter;
+int unsigned counter ;
 ```
 
-A run also ends where the kind of line changes (from declarations to `assign`s, say), where the operator changes (`=` to `<=`), and where aligning would need more than `max-pad`.
+A change from declarations to `assign` statements or padding beyond the column's limit starts a new run. Consecutive procedural assignments share a column for the first character of any assignment operator, including `=`, `<=`, `+=`, `|=` and `>>>=`. This also applies across compatible branches of neighboring `if` statements.
+
+In an `if` / `else if` chain, indented assignments can share that column with `begin` blocks containing only assignments.
+
+```systemverilog
+if (clear_i)
+  total      = 0;
+else if (add_i) begin
+  total      += delta;
+  flags[idx] |= mask;
+end else
+  x          >>>= 1;
+```
+
+An inline assignment or a call ends the indented run. Consecutive inline assignments also line up their left-hand sides. A final `else` can join the run.
+
+```systemverilog
+if (~rst_n)                       req_aval_ptr <= '0;
+else if (core_req & core_req_ack) req_aval_ptr <= req_aval_ptr + 1'b1;
+```
+
+The gap after the condition can exceed `max-pad` as long as each line fits within `width`. The operator column still respects `max-pad`. Set `max-pad = 0` to disable both. A multiline branch, a separate comment line or a different kind of statement breaks the run.
+
+## Multiline binary expressions
+
+The formatter keeps line breaks around binary operators and just inside expression parentheses. Operators at the ends of lines align within their chain. Nested chains have their own columns.
+
+```systemverilog
+if (a    |
+    bddd |
+    c
+) begin
+  result = base       +
+           adjustment -
+           bias;
+end
+```
+
+Rows that exceed `width` can break further after operators. Set `max-pad = 0` to keep the breaks without adding alignment spaces. Expressions inside square brackets keep their compact formatting.
 
 ## Disabling formatting (`(* astli_fmt_skip *)`)
 
@@ -190,7 +264,17 @@ assign out = sel ? a
                  : b;
 ```
 
-Its text is kept as written, and only its indentation follows the code around it. Other tools ignore an attribute they don't know.
+For a hand-aligned condition, put the attribute before the entire `if`. Spaces alone do not mark a table.
+
+```systemverilog
+(* astli_fmt_skip *)
+if ((          awvalid & awready) |
+    (force_i & wvalid  & wready )) begin
+  ptr <= ptr + 1;
+end
+```
+
+The whole statement, including its branches, keeps its layout. Only its indentation follows the code around it. Other tools ignore an attribute they don't know.
 
 ## Pre-commit integration
 

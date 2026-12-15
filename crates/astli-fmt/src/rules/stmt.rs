@@ -3,9 +3,10 @@
 use astli_syntax::{SyntaxElement, SyntaxKind::*, SyntaxNode, first_significant, last_significant};
 use rowan::NodeOrToken;
 
-use super::items::compatible_arms;
+use super::items::{IfArm, IfTables};
 use super::list::aligned_or_indented;
 use super::{Writer, separation, significant_children};
+use crate::align::Column;
 use crate::doc::Doc;
 
 impl Writer<'_> {
@@ -84,7 +85,13 @@ impl Writer<'_> {
     /// `if`, its condition and branch, and the `else` branch. `end else` and
     /// `} else` share a line unless the `end` has a label; an `else` after
     /// any other statement starts a line.
-    pub(super) fn if_stmt(&mut self, stmt: &SyntaxNode, tables: Option<[Option<usize>; 2]>) -> Doc {
+    pub(super) fn if_stmt(&mut self, stmt: &SyntaxNode, groups: Option<&mut IfTables>) -> Doc {
+        let mut local = IfTables::default();
+        let doc = self.if_clause(stmt, groups.unwrap_or(&mut local), None);
+        Doc::table_groups(doc, local.count)
+    }
+
+    fn if_clause(&mut self, stmt: &SyntaxNode, groups: &mut IfTables, chain: Option<usize>) -> Doc {
         let children = significant_children(stmt);
         let keywords = children.iter().take_while(|it| it.as_token().is_some());
         let (keywords, rest) = children.split_at(keywords.count());
@@ -108,42 +115,62 @@ impl Writer<'_> {
             _ => return self.verbatim(stmt),
         };
 
-        let local_table =
-            tables.is_none() && otherwise.is_some_and(|(_, branch)| compatible_arms(then, branch));
-        let tables = if local_table {
-            Some([Some(0); 2])
-        } else {
-            tables
+        let branch = otherwise.map(|(_, branch)| branch);
+        let chain = chain.or_else(|| {
+            branch
+                .filter(|arm| arm.kind() == IF_STMT)
+                .map(|_| groups.new_group())
+        });
+        let [first, last] = match chain {
+            Some(id) => [
+                groups.chain_arm(then, id),
+                match branch {
+                    Some(body) if body.kind() != IF_STMT => groups.chain_arm(body, id),
+                    _ => IfArm::Body(None),
+                },
+            ],
+            None => groups.for_statement(then, branch),
         };
         let header = Doc::concat([self.spaced(keywords), Doc::Space, self.node(condition)]);
-        let heading_table = tables.map(|_| None);
-        let header = table_rows(header, heading_table);
-        let mut docs = vec![header, self.if_body(then, tables.map(|[then, _]| then))];
+        let mut docs = vec![self.if_arm(header, then, first)];
         if let Some((keyword, branch)) = otherwise {
             let shares = is_unlabelled_block(then) || then.kind() == CONSTRAINT_BLOCK;
             docs.push(if shares { Doc::Space } else { Doc::HardLine });
             let keyword = self.token(keyword);
-            docs.push(table_rows(keyword, heading_table));
-            docs.push(match branch.kind() {
-                IF_STMT => {
-                    let doc = Doc::concat([Doc::Space, self.node(branch)]);
-                    table_rows(doc, heading_table)
-                }
-                _ => self.if_body(branch, tables.map(|[_, otherwise]| otherwise)),
-            });
+            if branch.kind() == IF_STMT {
+                docs.extend([table_rows(keyword, None), Doc::Space]);
+                docs.push(
+                    self.with_comments(branch, |this, branch| {
+                        this.if_clause(branch, groups, chain)
+                    }),
+                );
+            } else {
+                docs.push(self.if_arm(keyword, branch, last));
+            }
         }
-        let doc = Doc::concat(docs);
-        if local_table { Doc::table(doc) } else { doc }
+        Doc::concat(docs)
+    }
+
+    fn if_arm(&mut self, header: Doc, body: &SyntaxNode, arm: IfArm) -> Doc {
+        match arm {
+            IfArm::Inline(group) => {
+                let row = Doc::concat([header, Doc::Mark(Column::IfHeader), self.body(body)]);
+                table_rows(Doc::InlineRow(Box::new(row)), Some(group))
+            }
+            IfArm::Body(group) => {
+                Doc::concat([table_rows(header, None), self.if_body(body, group)])
+            }
+        }
     }
 
     /// An if branch keeps a line break before its single statement.
-    fn if_body(&mut self, body: &SyntaxNode, table: Option<Option<usize>>) -> Doc {
+    fn if_body(&mut self, body: &SyntaxNode, table: Option<usize>) -> Doc {
         let doc = if matches!(body.kind(), BLOCK | CONSTRAINT_BLOCK) || !starts_on_new_line(body) {
             self.body(body)
         } else {
             Doc::indent(Doc::concat([Doc::HardLine, self.node(body)]))
         };
-        let doc = if table.flatten().is_some() && body.kind() == BLOCK {
+        let doc = if table.is_some() && body.kind() == BLOCK {
             join_assignment_tables(doc)
         } else {
             doc
@@ -680,10 +707,6 @@ fn join_assignment_tables(doc: Doc) -> Doc {
 }
 
 /// A conditional run supplies a group for the arm or leaves it outside that table.
-/// An if laid out on its own inherits the ordinary table context.
-fn table_rows(doc: Doc, group: Option<Option<usize>>) -> Doc {
-    match group {
-        Some(group) => Doc::TableRows(Box::new(doc), group),
-        None => doc,
-    }
+fn table_rows(doc: Doc, group: Option<usize>) -> Doc {
+    Doc::TableRows(Box::new(doc), group)
 }

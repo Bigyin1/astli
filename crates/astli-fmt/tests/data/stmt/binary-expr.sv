@@ -1,8 +1,6 @@
 // A binary operator takes a space on either side, but none inside `[…]`
-// unless the tokens would run together. A chain of one operator that does not
-// fit breaks after each operator, its operands under the first; an operand
-// with another operator breaks only if it does not fit alone. One that fits
-// is joined.
+// unless the tokens would run together. Keep explicit breaks and align
+// trailing operators, including those introduced to fit the line width.
 module m;
   logic [WIDTH - 1:0] a;
   logic [A- -1:0] b;

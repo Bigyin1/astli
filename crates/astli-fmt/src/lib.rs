@@ -18,11 +18,11 @@
 //! assert_eq!(
 //!     format(&tree, &Options::default()).unwrap(),
 //!     r"module top (
-//!   input  logic       clk,
+//!   input  logic       clk ,
 //!   output logic [7:0] q
 //! );
-//!   logic [7:0] count; // counter
-//!   wire        enable;
+//!   logic [7:0] count  ; // counter
+//!   wire        enable ;
 //!   assign q = count;
 //! endmodule
 //! ",
@@ -30,9 +30,11 @@
 //! ```
 //!
 //! [`Options`] sets the width, the indentation, how far a column may pad
-//! to line up, and whether comment regions add indentation. By default the
-//! formatter uses 100 columns, two spaces per level and 12 spaces of
-//! padding. Comment region indentation is opt-in. The rules are in
+//! to line up. By default the
+//! formatter uses 100 columns, two spaces per level and a base padding
+//! limit of 12 spaces. Signal and ANSI port declarations allow twice that
+//! limit. In comment regions, the name column reserves room for packed
+//! dimensions separately. Comment regions add one indentation level. The rules are in
 //! [`docs/formatter.md`](https://github.com/fischeti/astli/blob/main/docs/formatter.md).
 //!
 //! # One file, as written
@@ -121,14 +123,12 @@ pub struct Options {
     pub width: usize,
     /// The spaces of one level of indentation.
     pub indent: usize,
-    /// The most padding a cell takes to line up with its column. A trailing
-    /// comment and a named connection are exempt. Zero lines up only cells
-    /// that already end together, and a value past `width` never limits.
+    /// Base padding limit per column. Signal and ANSI port declarations
+    /// allow twice this much, except for a default's `=`. Inside comment
+    /// regions, packed ranges do not count towards name padding. Trailing comments
+    /// and named connections are exempt. Zero disables optional padding in
+    /// the columns subject to this limit.
     pub max_pad: usize,
-    /// Whether to indent declarations under `// > Title` and preserve
-    /// existing folds under eligible standalone comments.
-    /// Disabled by default.
-    pub comment_regions: bool,
 }
 
 impl Default for Options {
@@ -137,7 +137,6 @@ impl Default for Options {
             width: 100,
             indent: 2,
             max_pad: 12,
-            comment_regions: false,
         }
     }
 }
@@ -176,7 +175,7 @@ pub fn format(tree: &SyntaxTree, options: &Options) -> Result<String, Refusal> {
     if encrypted(tree.root()) {
         return Ok(tree.source().to_string());
     }
-    let (doc, _) = rules::write(tree.root(), tree.source(), options.comment_regions);
+    let (doc, _) = rules::write(tree.root(), tree.source(), tree.source().contains("//"));
     let formatted = print(&doc, layout(tree, options));
     transparency::check(tree.source(), &formatted)?;
     Ok(formatted)
@@ -193,7 +192,7 @@ pub fn unformatted(tree: &SyntaxTree) -> Vec<SyntaxNode> {
     rules::write(tree.root(), tree.source(), false).1
 }
 
-/// The comment regions that formatting with `comment_regions` enabled would
+/// The comment regions that formatting would
 /// indent, in source order. Each byte range starts at the heading's `//`
 /// and ends at the next boundary in the original source.
 pub fn comment_regions(tree: &SyntaxTree) -> Vec<std::ops::Range<usize>> {
@@ -296,14 +295,221 @@ mod tests {
         let options = Options {
             indent: 4,
             width: 48,
-            comment_regions: true,
             ..Options::default()
         };
         assert_eq!(format_with(source, options), formatted);
     }
 
     #[test]
-    fn max_pad_limits_how_far_a_column_lines_up() {
+    fn narrow_tables_keep_region_indentation_and_leading_commas() {
+        let source = "module m;
+  // Flags
+    logic [15:0] flag;
+    logic [0:11] value;
+  // Counters
+    logic [W-1:0] ctrl;
+    logic [5:0] valid;
+  child i (
+     .i(in)
+    ,.out(long_output)
+    ,.unused_o()
+  );
+endmodule
+";
+        let options = Options {
+            width: 28,
+            indent: 4,
+            ..Options::default()
+        };
+        let result = format_with(source, options);
+        assert!(result.lines().all(|line| line.len() <= options.width));
+        assert!(result.contains("        logic [ 0:11] value;"));
+        assert!(result.contains("        logic [  5:0] valid;"));
+        assert!(result.contains("         .i (in)\n        ,.out (long_output)"));
+    }
+
+    #[test]
+    fn binary_breaks_survive_zero_padding_and_crlf() {
+        let source = "module m;\r\nassign y=a |\r\nbddd |\r\nc;\r\nendmodule\r\n";
+        let layout = |max_pad| {
+            format_with(
+                source,
+                Options {
+                    max_pad,
+                    ..Options::default()
+                },
+            )
+        };
+        assert!(layout(3).contains("a    |\r\n             bddd |\r\n             c;"));
+        for pad in [0, 2] {
+            assert!(layout(pad).contains("a |\r\n             bddd |\r\n             c;"));
+        }
+    }
+
+    #[test]
+    fn wrapped_expressions_stay_separate_in_calls_and_concatenations() {
+        let source = "module m;
+assign y=f(a,first_value | longer_value | c);
+assign z={a,first_value | longer_value | c};
+endmodule";
+        for width in [24, 32, 44] {
+            let result = format_with(
+                source,
+                Options {
+                    width,
+                    ..Options::default()
+                },
+            );
+            assert!(result.lines().all(|line| line.len() <= width), "{result}");
+            assert_eq!(result.matches("first_value  |\n").count(), 2);
+            assert_eq!(result.matches("longer_value |\n").count(), 2);
+        }
+    }
+
+    #[test]
+    fn inline_if_chains_budget_the_header_and_operator_separately() {
+        let source = "module m; always_comb begin
+if (a) x=some_long_value;
+else if (valid && ready) word=0;
+end endmodule";
+        let layout = |width, max_pad| {
+            format_with(
+                source,
+                Options {
+                    width,
+                    max_pad,
+                    ..Options::default()
+                },
+            )
+        };
+        assert!(layout(100, 12).contains("if (a)                   x    = some_long_value;"));
+        assert!(layout(100, 1).contains("if (a)                   x = some_long_value;"));
+        assert!(layout(100, 0).contains("if (a) x = some_long_value;"));
+        assert!(layout(40, 12).contains("if (a) x = some_long_value;"));
+    }
+
+    #[test]
+    fn indented_if_chains_share_a_column_for_every_assignment_operator() {
+        for op in [
+            "=", "<=", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "<<=", ">>=", "<<<=", ">>>=",
+        ] {
+            let source = format!(
+                "module m; always_comb begin
+if (a)
+  x {op} d;
+else if (b) begin
+  wider = e;
+end else
+  y |= f;
+end endmodule"
+            );
+            let layout = |max_pad| {
+                format_with(
+                    &source,
+                    Options {
+                        max_pad,
+                        ..Options::default()
+                    },
+                )
+            };
+            let aligned = layout(4);
+            assert!(aligned.contains(&format!("x     {op} d;")), "{aligned}");
+            assert!(aligned.contains("y     |= f;"), "{aligned}");
+            for pad in [0, 3] {
+                let split = layout(pad);
+                assert!(split.contains(&format!("x {op} d;")), "{split}");
+            }
+        }
+    }
+
+    #[test]
+    fn port_comma_padding_respects_width_and_max_pad() {
+        let source = "module m(input logic a, output logic valid_o, inout wire pad_io); endmodule";
+        let format = |width, max_pad| {
+            format_with(
+                source,
+                Options {
+                    width,
+                    max_pad,
+                    ..Options::default()
+                },
+            )
+        };
+        assert_eq!(
+            format(100, 0),
+            "module m (\n  input logic a,\n  output logic valid_o,\n  inout wire pad_io\n);\nendmodule\n"
+        );
+        assert!(format(100, 2).contains("  input  logic a ,\n  output logic valid_o ,"));
+        let narrow = format(23, 12);
+        assert!(narrow.lines().all(|line| line.len() <= 23));
+        assert!(narrow.contains("  input  logic a,\n  output logic valid_o,"));
+    }
+
+    #[test]
+    fn grouped_names_reserve_packed_ranges_but_still_respect_width_and_zero_padding() {
+        let source = "module m (
+  // > Channel
+input logic valid,
+input logic [N-1:0][Words-1:0] data,
+input logic last
+);
+  // > Signals
+logic a;
+logic [N-1:0][Words-1:0] b;
+unusually_long_type_t c;
+endmodule
+";
+        let layout = |width, max_pad| {
+            format_with(
+                source,
+                Options {
+                    width,
+                    max_pad,
+                    ..Options::default()
+                },
+            )
+        };
+        let wide = layout(100, 2);
+        assert!(wide.contains("input logic                    valid ,"));
+        assert!(wide.contains("logic                    a ;"));
+        assert!(wide.contains("unusually_long_type_t c;"));
+        // The vector just fits. Moving "valid" to its column would need 41.
+        let narrow = layout(40, 2);
+        assert!(narrow.lines().all(|line| line.len() <= 40));
+        assert!(narrow.contains("    input logic valid ,"));
+        assert!(narrow.contains("    input logic [N-1:0][Words-1:0] data,"));
+        let off = layout(100, 0);
+        assert!(off.contains("    input logic valid,"));
+        assert!(off.contains("    logic a;"));
+    }
+
+    #[test]
+    fn grouped_ranges_yield_to_names_on_narrow_lines() {
+        let source = "module m;
+  // > Storage
+request_status_t [1:0] state;
+logic [DEPTH-1:0] enabled;
+endmodule
+";
+        let layout = |width, max_pad| {
+            format_with(
+                source,
+                Options {
+                    width,
+                    max_pad,
+                    ..Options::default()
+                },
+            )
+        };
+        assert!(layout(48, 12).contains("logic            [DEPTH-1:0] enabled ;"));
+        let narrow = layout(40, 12);
+        assert!(narrow.contains("request_status_t [1:0] state   ;"));
+        assert!(narrow.contains("logic [DEPTH-1:0]      enabled ;"));
+        assert!(layout(48, 0).contains("logic [DEPTH-1:0] enabled;"));
+    }
+
+    #[test]
+    fn signal_columns_allow_twice_max_pad() {
         let source = "module m;\nlogic a;\nlogic [31:0] b;\nlogic [3:0] c;\nendmodule\n";
         let pad = |max_pad| {
             let options = Options {
@@ -317,12 +523,41 @@ mod tests {
             "module m;\n  logic a;\n  logic [31:0] b;\n  logic [3:0] c;\nendmodule\n"
         );
         assert_eq!(
-            pad(5),
-            "module m;\n  logic a;\n  logic [31:0] b;\n  logic [3:0]  c;\nendmodule\n"
+            pad(3),
+            "module m;\n  logic a;\n  logic [31:0] b ;\n  logic [ 3:0] c ;\nendmodule\n"
         );
         assert_eq!(
-            pad(usize::MAX),
-            "module m;\n  logic        a;\n  logic [31:0] b;\n  logic [3:0]  c;\nendmodule\n"
+            pad(4),
+            "module m;\n  logic        a ;\n  logic [31:0] b ;\n  logic [ 3:0] c ;\nendmodule\n"
         );
+        assert_eq!(pad(usize::MAX), pad(4));
+    }
+
+    #[test]
+    fn doubled_padding_stops_at_the_limit_and_leaves_assignments_alone() {
+        let source = "module m(input logic a, input logic abcdef, output logic y);
+logic a;
+logic abcdef;
+assign a=0;
+assign abcdef=1;
+endmodule
+";
+        let pad = |max_pad| {
+            format_with(
+                source,
+                Options {
+                    max_pad,
+                    ..Options::default()
+                },
+            )
+        };
+        // The extra five columns and the space before punctuation need six.
+        let wide = pad(3);
+        assert!(wide.contains("input  logic a      ,\n  input  logic abcdef ,"));
+        assert!(wide.contains("logic a      ;\n  logic abcdef ;"));
+        assert!(wide.contains("assign a = 0;\n  assign abcdef = 1;"));
+        let narrow = pad(2);
+        assert!(narrow.contains("input  logic a ,\n  input  logic abcdef ,"));
+        assert!(narrow.contains("logic a;\n  logic abcdef;"));
     }
 }

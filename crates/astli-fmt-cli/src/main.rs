@@ -63,9 +63,7 @@ fn config_template() -> String {
         max_pad,
         ..
     } = Options::default();
-    format!(
-        "[fmt]\nwidth = {width}\nindent = {indent}\nmax-pad = {max_pad}\ncomment-regions = true\nexclude = []\n"
-    )
+    format!("[fmt]\nwidth = {width}\nindent = {indent}\nmax-pad = {max_pad}\nexclude = []\n")
 }
 
 fn init_config() -> io::Result<()> {
@@ -82,7 +80,7 @@ fn print_style(out: &mut impl Write) -> io::Result<()> {
         out,
         "\n## Configuration\n\n\
          `astli-fmt --init` creates this template in the current directory.\n\
-         Without a setting in `astli.toml`, `comment-regions` defaults to false.\n\n\
+         Nested comment regions are always enabled.\n\n\
          ```toml\n{}```",
         config_template()
     )

@@ -1,15 +1,15 @@
 // Inline and hidden comments leave the surrounding indentation alone.
 module m;
-  logic a; // region Inline
+  logic a ; // region Inline
   // After inline
-  logic b;
+  logic b ;
   // A flat comment
-  logic c;
-  logic d; // trailing comment
-           // Continued at the same column.
-           // More text in the same comment run.
-  logic e;
-  logic f;
+  logic c ;
+  logic d ; // trailing comment
+            // Continued at the same column.
+            // More text in the same comment run.
+  logic e ;
+  logic f ;
   (* astli_fmt_skip *) initial begin
      // Hidden comment
      f    =    1;
@@ -25,10 +25,10 @@ endmodule
 
 module implicit;
   // Input
-    logic [3:0] data;
-    logic       valid;
+    logic [3:0] data  ;
+    logic       valid ;
   // Result
     logic       ready;
   // The declaration below is outside both regions.
-  logic         done;
+  logic done;
 endmodule

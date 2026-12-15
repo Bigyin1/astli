@@ -23,17 +23,18 @@ mod list;
 mod preproc;
 mod stmt;
 
-pub(crate) use items::skipped;
+pub(crate) use items::{macro_declarator, skipped};
+pub(crate) use list::{comma_first, is_connection, prefixed_arg};
 pub(crate) use stmt::is_empty_stmt;
 
 /// The document for the file `root` holds, and the nodes no rule laid out.
 pub(crate) fn write(
     root: &SyntaxNode,
     source: &str,
-    comment_regions: bool,
+    find_boundaries: bool,
 ) -> (Doc, Vec<SyntaxNode>) {
     let empty = Regions::default();
-    let (writer, doc) = write_with_comments(root, source, &empty, comment_regions);
+    let (writer, doc) = write_with_comments(root, source, &empty, find_boundaries);
     let regions = writer.comment_regions(root);
     if regions.is_empty() {
         return (doc, writer.unformatted);
