@@ -36,8 +36,9 @@ module p;
     .a         (a),
     .long_name (b)
 `ifdef EXT
-    ,.c        (c)
-    ,.d        (d)
+    ,
+    .c         (c),
+    .d         (d)
 `endif
   );
 endmodule

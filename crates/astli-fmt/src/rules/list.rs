@@ -61,7 +61,9 @@ impl Writer<'_> {
                             && first_significant(arg).is_some_and(|dot| {
                                 let gap = &self.source[usize::from(comma.text_range().end())
                                     ..usize::from(dot.text_range().start())];
-                                dot.kind() == DOT && gap.trim().is_empty()
+                                dot.kind() == DOT
+                                    && gap.trim().is_empty()
+                                    && !(starts && gap.contains('\n'))
                             })
                     });
                     let after_comment = starts
@@ -381,20 +383,17 @@ fn starts_line(token: &SyntaxToken) -> bool {
         .is_some_and(|space| space.kind() == WHITESPACE && space.text().contains('\n'))
 }
 
-/// The first inter-line separator sets the style. Ignore commas inside
-/// expressions and separators before a directive.
+/// A comma on a line of its own can open an optional branch in either
+/// style. Only a comma sharing a line with an entry sets the style.
 pub(crate) fn comma_first(list: &SyntaxNode) -> bool {
     list.children_with_tokens()
         .filter_map(SyntaxElement::into_token)
         .filter(|t| t.kind() == COMMA)
         .find_map(|comma| {
-            let next = next_argument(&comma)?;
             if starts_line(&comma) {
-                Some(true)
-            } else if super::stmt::starts_on_new_line(&next) {
-                Some(false)
+                prefixed_arg(&comma).map(|_| true)
             } else {
-                None
+                super::stmt::starts_on_new_line(&next_argument(&comma)?).then_some(false)
             }
         })
         .unwrap_or(false)

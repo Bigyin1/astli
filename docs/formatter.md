@@ -59,8 +59,10 @@ which PULP follows too.
   right, including empty connections. A multiline expression keeps its own
   closing parenthesis. Shorthand `.name` and `.*` keep their spelling.
 - **Leading commas** stay against the dot, with one space in place of
-  the first missing comma. The first separator between lines sets the
-  style for each list. A compact list uses trailing commas when expanded.
+  the first missing comma. A comma on its own line stays there and does
+  not set the style, including after an `` `ifdef ``. The first separator
+  between lines that shares a line with an entry sets the style.
+  A compact list uses trailing commas when expanded.
   Comments and conditional branches keep their token order.
 
   ```systemverilog

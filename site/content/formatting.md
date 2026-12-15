@@ -109,8 +109,9 @@ uses the usual layout.
 
 Named instance ports and parameters accept the same headings. Sibling
 groups share columns across blank lines. Each parent has its own set of
-columns. The first inter-line comma determines the separator style for
-each list. In a comma-first list, place the heading above the comma.
+columns. A standalone comma after an `` `ifdef `` stays on its own line.
+The first inter-line comma sharing a line with an entry determines the
+style for each list. In a comma-first list, place the heading above the comma.
 
 ```systemverilog
 bridge u_bridge (
