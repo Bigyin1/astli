@@ -60,6 +60,12 @@ which PULP follows too.
 - **Assignments align** on their operator within a run of `assign`s, of
   `force`s, or of statements with one operator. The corpus aligns 64% of
   `<=` runs but 23% of `assign` runs; we align both, as we do declarations.
+- **An `if` or `else` keeps a line break before a single statement** when
+  written that way. Assignments in neighboring `if` statements align on
+  their operator, with separate columns for the `if` and `else` arms.
+  Within a run at one indentation level, `=` and `<=` share a column.
+  Compound operators align by kind. This applies to statements on the
+  same line as the condition too. `max-pad` and `width` apply.
 - **No cell takes more than 12 spaces of padding**, or `max-pad`. A column
   lines up in runs of consecutive rows whose cells end within 12 of each
   other, and a run that starts in one column starts in every column after it.

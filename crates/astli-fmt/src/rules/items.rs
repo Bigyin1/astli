@@ -8,7 +8,7 @@ use astli_syntax::{
 use rowan::NodeOrToken;
 
 use super::list::is_arg_list;
-use super::stmt::is_empty_stmt;
+use super::stmt::{is_empty_stmt, starts_on_new_line};
 use super::{Writer, separation, significant_children};
 use crate::doc::Doc;
 
@@ -182,6 +182,37 @@ impl Writer<'_> {
     /// and in its table; any other token would be stray. Each item starts
     /// with `line`, which breaks it from what is before it.
     pub(super) fn items(&mut self, elements: &[SyntaxElement], line: &Doc) -> Doc {
+        // A single item without a table can go straight to its layout rule.
+        // In particular, nested scopes need no frame for building runs.
+        if let [element @ NodeOrToken::Node(item)] = elements
+            && run_of(element).is_none()
+        {
+            return self.item(item, line, Self::layout);
+        }
+        if elements
+            .windows(2)
+            .any(|pair| pair.iter().all(is_alignment_if))
+        {
+            return self.items_with_adjacent_ifs(elements, line);
+        }
+        self.regular_items(elements, line)
+    }
+
+    fn items_with_adjacent_ifs(&mut self, elements: &[SyntaxElement], line: &Doc) -> Doc {
+        Doc::concat(
+            elements
+                .chunk_by(|a, b| is_alignment_if(a) == is_alignment_if(b))
+                .map(|group| {
+                    if group.len() > 1 && is_alignment_if(&group[0]) {
+                        self.adjacent_ifs(group, line)
+                    } else {
+                        self.regular_items(group, line)
+                    }
+                }),
+        )
+    }
+
+    fn regular_items(&mut self, elements: &[SyntaxElement], line: &Doc) -> Doc {
         let mut docs = Vec::new();
         // What the run is made of, and what it wrote.
         let mut run: Option<(Run, Vec<Doc>)> = None;
@@ -208,7 +239,7 @@ impl Writer<'_> {
                 {
                     self.node(item)
                 }
-                NodeOrToken::Node(item) => self.item(item, line),
+                NodeOrToken::Node(item) => self.item(item, line, Self::layout),
                 NodeOrToken::Token(comma) if comma.kind() == COMMA && at == 0 => {
                     Doc::concat([line.clone(), self.token(comma), Doc::Space])
                 }
@@ -251,13 +282,18 @@ impl Writer<'_> {
     /// An item after `line`, on lines of its own if that breaks, and after an
     /// empty line if it had one. An attribute on it can ask for it to be
     /// written as it was read.
-    fn item(&mut self, item: &SyntaxNode, line: &Doc) -> Doc {
+    fn item(
+        &mut self,
+        item: &SyntaxNode,
+        line: &Doc,
+        layout: impl FnOnce(&mut Self, &SyntaxNode) -> Doc,
+    ) -> Doc {
         let first = first_significant(item);
         let blank_line = first.as_ref().map_or_else(Doc::nil, blank_line_before);
         let layout = if skipped(item) {
             self.as_written(item).unwrap_or_else(Doc::nil)
         } else {
-            self.layout(item)
+            layout(self, item)
         };
         let layout = match first {
             Some(token) => self
@@ -272,6 +308,19 @@ impl Writer<'_> {
             layout,
             self.comments.trailing(item),
         ])
+    }
+
+    fn adjacent_ifs(&mut self, elements: &[SyntaxElement], line: &Doc) -> Doc {
+        let mut groups = IfTables::default();
+        let rows = elements
+            .iter()
+            .filter_map(SyntaxElement::as_node)
+            .map(|stmt| {
+                let tables = groups.for_statement(stmt);
+                self.item(stmt, line, |this, stmt| this.if_stmt(stmt, Some(tables)))
+            });
+        let doc = Doc::concat(rows);
+        Doc::table_groups(doc, groups.count)
     }
 }
 
@@ -294,13 +343,7 @@ fn run_of(element: &SyntaxElement) -> Option<Run> {
     match item.kind() {
         kind @ (VAR_DECL | PARAM_DECL | PORT | STRUCT_MEMBER | ENUM_VARIANT | CONTINUOUS_ASSIGN
         | PROCEDURAL_ASSIGN | BINS | DEFPARAM | UDP_ENTRY) => Some(Run::Of(kind)),
-        EXPR_STMT => match item.first_child().filter(|it| it.kind() == ASSIGNMENT) {
-            Some(assignment) => {
-                let op = significant_children(&assignment).get(1).map(|it| it.kind());
-                Some(op.map_or(Run::Lines, Run::Assign))
-            }
-            None => Some(Run::Lines),
-        },
+        EXPR_STMT => Some(assignment_operator(item).map_or(Run::Lines, Run::Assign)),
         RETURN_STMT | DISABLE_STMT | IMPORT_DECL | MACRO_CALL | CONSTRAINT_EXPR | SOLVE_BEFORE
         | SPECIFY_PATH | TIMING_CHECK | PULSE_DECL => Some(Run::Lines),
         TYPEDEF
@@ -312,6 +355,94 @@ fn run_of(element: &SyntaxElement) -> Option<Run> {
         }
         _ => None,
     }
+}
+
+fn is_alignment_if(element: &SyntaxElement) -> bool {
+    element
+        .as_node()
+        .is_some_and(|item| item.kind() == IF_STMT && !skipped(item))
+}
+
+fn assignment_operator(stmt: &SyntaxNode) -> Option<SyntaxKind> {
+    if stmt.kind() != EXPR_STMT {
+        return None;
+    }
+    let assignment = stmt.first_child().filter(|it| it.kind() == ASSIGNMENT)?;
+    significant_children(&assignment).get(1).map(|it| it.kind())
+}
+
+/// A separate series of assignment tables for each arm of neighboring ifs.
+#[derive(Default)]
+struct IfTables {
+    count: usize,
+    arms: [Option<(AssignmentRows, usize)>; 2],
+}
+
+impl IfTables {
+    fn for_statement(&mut self, stmt: &SyntaxNode) -> [Option<usize>; 2] {
+        let mut children = stmt.children();
+        let condition = children.next();
+        let rows = match condition {
+            Some(condition) if condition.kind() == PAREN_EXPR => {
+                std::array::from_fn(|_| children.next().as_ref().and_then(assignment_rows))
+            }
+            _ => [None; 2],
+        };
+        std::array::from_fn(|arm| {
+            let table = self.arms[arm];
+            let group = rows[arm].map(|rows| match table {
+                Some((previous, group)) if previous == rows => (rows, group),
+                _ => {
+                    let group = self.count;
+                    self.count += 1;
+                    (rows, group)
+                }
+            });
+            self.arms[arm] = group;
+            group.map(|(_, group)| group)
+        })
+    }
+}
+
+/// Assignments with compatible operators and indentation relative to the header.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct AssignmentRows {
+    operator: SyntaxKind,
+    indented: bool,
+}
+
+fn assignment_rows(body: &SyntaxNode) -> Option<AssignmentRows> {
+    if skipped(body) {
+        return None;
+    }
+    match body.kind() {
+        EXPR_STMT => Some(AssignmentRows {
+            operator: if_assignment_operator(body)?,
+            indented: starts_on_new_line(body),
+        }),
+        BLOCK if first_significant(body)?.kind() == BEGIN_KW => {
+            let mut rows = body.children().filter(|row| row.kind() != ATTRIBUTES);
+            let first = rows.next()?;
+            let operator = if_assignment_operator(&first)?;
+            if skipped(&first)
+                || !rows.all(|row| if_assignment_operator(&row) == Some(operator) && !skipped(&row))
+            {
+                return None;
+            }
+            Some(AssignmentRows {
+                operator,
+                indented: true,
+            })
+        }
+        _ => None,
+    }
+}
+
+fn if_assignment_operator(stmt: &SyntaxNode) -> Option<SyntaxKind> {
+    assignment_operator(stmt).map(|operator| match operator {
+        LT_EQ => EQ,
+        operator => operator,
+    })
 }
 
 /// An empty line if the input has one right before `token`.

@@ -1,8 +1,8 @@
 // `end else begin` share a line, unless the `end` has a label. An `else`
 // after any other statement starts a line, and `else if` stays together. A
-// statement without `begin` stays on the line of its condition, which breaks
-// if the two do not fit; a comment before it, on a line of its own or at
-// the end of the condition's, puts it one level in.
+// single statement keeps its line relative to the header. A comment before
+// it, on a line of its own or at the end of the condition's, puts it one
+// level in.
 module m;
   always_comb begin
     if (a) begin
@@ -10,7 +10,7 @@ module m;
     end else if (b) begin
       x = 2;
     end else x = 3;
-    if (c) y = 1;
+    if (c) y        = 1;
     else y = 2;
     if (request_valid_from_core_q &&
         grant_from_the_arbiter_q &&

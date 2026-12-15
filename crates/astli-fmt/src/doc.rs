@@ -59,9 +59,11 @@ pub(crate) enum Doc {
     /// Shared, since a [`Doc::Prefer`] holds the same parts in both of its
     /// layouts, and a copy for each would double with every level of nesting.
     Fill(Rc<[Doc]>),
-    /// Rows whose cells line up, a row being the cells on one line. A strict
+    /// Rows whose cells line up, with an ID for each group of rows. A strict
     /// table keeps a row that sticks out far past the others in its columns.
-    Table(Box<Doc>, bool),
+    Table(Box<Doc>, bool, usize),
+    /// Selects a group of the enclosing table or leaves the rows outside it.
+    TableRows(Box<Doc>, Option<usize>),
     /// The end of a cell in the given column of the innermost enclosing
     /// table. Outside one, it is nothing.
     Cell(usize),
@@ -107,11 +109,19 @@ impl Doc {
     }
 
     pub(crate) fn table(doc: Doc) -> Doc {
-        Doc::Table(Box::new(doc), false)
+        Doc::Table(Box::new(doc), false, 1)
     }
 
     pub(crate) fn strict_table(doc: Doc) -> Doc {
-        Doc::Table(Box::new(doc), true)
+        Doc::Table(Box::new(doc), true, 1)
+    }
+
+    pub(crate) fn table_groups(doc: Doc, groups: usize) -> Doc {
+        if groups == 0 {
+            doc
+        } else {
+            Doc::Table(Box::new(doc), false, groups)
+        }
     }
 
     pub(crate) fn concat(docs: impl IntoIterator<Item = Doc>) -> Doc {
@@ -418,10 +428,20 @@ impl Printer {
                     };
                     stack.push(doc);
                 }
-                Doc::Table(doc, strict) => {
-                    self.tables += 1;
+                Doc::Table(doc, strict, groups) => {
+                    let first = self.tables + 1;
+                    self.tables += groups;
                     stack.push(Command {
-                        table: Some((self.tables, *strict)),
+                        table: Some((first, *strict)),
+                        ..command.inner(doc)
+                    });
+                }
+                Doc::TableRows(doc, group) => {
+                    stack.push(Command {
+                        table: command
+                            .table
+                            .zip(*group)
+                            .map(|((first, strict), group)| (first + group, strict)),
                         ..command.inner(doc)
                     });
                 }
@@ -594,7 +614,8 @@ impl Printer {
                 | Doc::Indent(inner)
                 | Doc::Margin(inner)
                 | Doc::Align(inner)
-                | Doc::Table(inner, _) => {
+                | Doc::Table(inner, _, _)
+                | Doc::TableRows(inner, _) => {
                     todo.push((mode, inner));
                     continue;
                 }

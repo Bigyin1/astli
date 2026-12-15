@@ -153,7 +153,7 @@ impl Writer<'_> {
             EVENT_CONTROL | DELAY_CONTROL => self.control(node),
             EXPR_STMT => self.expr_stmt(node),
             PROCEDURAL_ASSIGN => self.aligning(&significant_children(node)),
-            IF_STMT => self.if_stmt(node),
+            IF_STMT => self.if_stmt(node, None),
             IMMEDIATE_ASSERTION | WAIT_ORDER_STMT => self.immediate_assertion(node),
             CONCURRENT_ASSERTION => self.concurrent_assertion(node),
             PROPERTY_DECL | SEQUENCE_DECL => self.assertion_decl(node),
