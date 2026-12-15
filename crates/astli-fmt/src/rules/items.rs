@@ -176,8 +176,8 @@ impl Writer<'_> {
     }
 
     /// Each of `elements` on lines of its own, and each run of consecutive
-    /// declarations of one kind, of `assign`s, or of assignments with one
-    /// operator a table. So is each run of other items that take a line or
+    /// declarations of one kind, of `assign`s, or of procedural assignments
+    /// a table. So is each run of other items that take a line or
     /// so, such as calls, whose only column is the comment after them; an item
     /// with a body ends it. A comma stays on the line of the item before it,
     /// and in its table; any other token would be stray. Each item starts
@@ -441,8 +441,11 @@ fn is_assignment(stmt: &SyntaxNode) -> bool {
     stmt.kind() == EXPR_STMT && stmt.first_child().is_some_and(|it| it.kind() == ASSIGNMENT)
 }
 
-pub(super) fn inline_assignment(body: &SyntaxNode) -> bool {
-    is_assignment(body) && !starts_on_new_line(body) && !skipped(body)
+pub(super) enum IfArm {
+    /// Align both the end of the header and the assignment operator.
+    Inline(usize),
+    /// Align only the operator, or leave this body outside the table.
+    Body(Option<usize>),
 }
 
 /// Assignment tables shared by compatible arms of neighboring ifs.
@@ -459,21 +462,26 @@ impl IfTables {
         group
     }
 
-    pub(super) fn for_statement(&mut self, stmt: &SyntaxNode, chain: bool) -> [Option<usize>; 2] {
-        let mut children = stmt.children();
-        let condition = children.next();
-        let rows = match condition {
-            Some(condition) if condition.kind() == PAREN_EXPR => {
-                std::array::from_fn(|_| children.next().as_ref().and_then(assignment_rows))
-            }
-            _ => [None; 2],
-        };
-        // An inline chain gets its own columns, but a block heading a chain
-        // can still share assignment columns with neighboring blocks.
-        if chain && rows[0] == Some(AssignmentRows::Inline) {
-            self.arms = [None; 2];
-            return [None; 2];
+    /// Each `else if` continues the previous indented arm. An inline arm
+    /// uses the chain's header column and interrupts the indented run.
+    pub(super) fn chain_arm(&mut self, body: &SyntaxNode, inline: usize) -> IfArm {
+        let rows = assignment_rows(body);
+        let group = rows
+            .filter(|&rows| rows == AssignmentRows::Indented)
+            .map(|rows| self.group(rows, self.arms[0]));
+        self.arms = [group, None];
+        match rows {
+            Some(AssignmentRows::Inline) => IfArm::Inline(inline),
+            _ => IfArm::Body(group.map(|(_, group)| group)),
         }
+    }
+
+    pub(super) fn for_statement(
+        &mut self,
+        then: &SyntaxNode,
+        otherwise: Option<&SyntaxNode>,
+    ) -> [IfArm; 2] {
+        let rows = [assignment_rows(then), otherwise.and_then(assignment_rows)];
         if let [Some(then), Some(otherwise)] = rows
             && then == otherwise
         {
@@ -485,12 +493,12 @@ impl IfTables {
                 .find(|&(rows, _)| rows == then);
             let group = self.group(then, previous);
             self.arms = [Some(group); 2];
-            return [Some(group.1); 2];
+            return [group.1; 2].map(|id| IfArm::Body(Some(id)));
         }
         std::array::from_fn(|arm| {
             let group = rows[arm].map(|rows| self.group(rows, self.arms[arm]));
             self.arms[arm] = group;
-            group.map(|(_, group)| group)
+            IfArm::Body(group.map(|(_, group)| group))
         })
     }
 
@@ -511,10 +519,6 @@ impl IfTables {
 enum AssignmentRows {
     Inline,
     Indented,
-}
-
-pub(super) fn compatible_arms(then: &SyntaxNode, otherwise: &SyntaxNode) -> bool {
-    assignment_rows(then).is_some_and(|rows| assignment_rows(otherwise) == Some(rows))
 }
 
 fn assignment_rows(body: &SyntaxNode) -> Option<AssignmentRows> {

@@ -216,7 +216,19 @@ int unsigned counter ;
 
 A change from declarations to `assign` statements or padding beyond the column's limit starts a new run. Consecutive procedural assignments share a column for the first character of any assignment operator, including `=`, `<=`, `+=`, `|=` and `>>>=`. This also applies across compatible branches of neighboring `if` statements.
 
-In an `if` / `else if` chain, consecutive inline assignments also start in the same column. A final `else` can join the run.
+In an `if` / `else if` chain, indented assignments can share that column with `begin` blocks containing only assignments.
+
+```systemverilog
+if (clear_i)
+  total      = 0;
+else if (add_i) begin
+  total      += delta;
+  flags[idx] |= mask;
+end else
+  x          >>>= 1;
+```
+
+An inline assignment or a call ends the indented run. Consecutive inline assignments also line up their left-hand sides. A final `else` can join the run.
 
 ```systemverilog
 if (~rst_n)                       req_aval_ptr <= '0;

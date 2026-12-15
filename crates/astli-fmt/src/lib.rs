@@ -351,6 +351,40 @@ end endmodule";
     }
 
     #[test]
+    fn indented_if_chains_share_a_column_for_every_assignment_operator() {
+        for op in [
+            "=", "<=", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "<<=", ">>=", "<<<=", ">>>=",
+        ] {
+            let source = format!(
+                "module m; always_comb begin
+if (a)
+  x {op} d;
+else if (b) begin
+  wider = e;
+end else
+  y |= f;
+end endmodule"
+            );
+            let layout = |max_pad| {
+                format_with(
+                    &source,
+                    Options {
+                        max_pad,
+                        ..Options::default()
+                    },
+                )
+            };
+            let aligned = layout(4);
+            assert!(aligned.contains(&format!("x     {op} d;")), "{aligned}");
+            assert!(aligned.contains("y     |= f;"), "{aligned}");
+            for pad in [0, 3] {
+                let split = layout(pad);
+                assert!(split.contains(&format!("x {op} d;")), "{split}");
+            }
+        }
+    }
+
+    #[test]
     fn port_comma_padding_respects_width_and_max_pad() {
         let source = "module m(input logic a, output logic valid_o, inout wire pad_io); endmodule";
         let format = |width, max_pad| {

@@ -104,7 +104,9 @@ which PULP follows too.
 - **An `if` or `else` keeps a line break before a single statement** when
   written that way. Assignments align on their operator across neighboring
   `if` statements and between compatible `if` and `else` arms.
-  This applies to statements on the same line as the condition too.
+  An `else if` chain shares the operator column across indented assignments
+  and `begin` blocks containing only assignments. A call or an inline arm
+  ends the indented run. Nested conditionals have their own columns.
 - **Inline assignments in an `if` / `else if` chain** also line up their
   left-hand sides, including a final `else`. The gap after the condition
   can exceed `max-pad` when the lines fit within `width`. Padding before
