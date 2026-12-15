@@ -80,7 +80,7 @@ fn print_style(out: &mut impl Write) -> io::Result<()> {
         out,
         "\n## Configuration\n\n\
          `astli-fmt --init` creates this template in the current directory.\n\
-         Nested comment regions are always enabled.\n\n\
+         Explicit `// >` headings work without configuration.\n\n\
          ```toml\n{}```",
         config_template()
     )

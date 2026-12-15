@@ -58,12 +58,11 @@ impl Writer<'_> {
                     let following = entries.get(i + 1).and_then(SyntaxElement::as_node);
                     let can_move = following.is_some_and(|arg| {
                         arg.kind() == ARG
-                            && first_significant(arg).is_some_and(|dot| {
+                            && connection_dot(arg).is_some()
+                            && first_significant(arg).is_some_and(|start| {
                                 let gap = &self.source[usize::from(comma.text_range().end())
-                                    ..usize::from(dot.text_range().start())];
-                                dot.kind() == DOT
-                                    && gap.trim().is_empty()
-                                    && !(starts && gap.contains('\n'))
+                                    ..usize::from(start.text_range().start())];
+                                gap.trim().is_empty() && !(starts && gap.contains('\n'))
                             })
                     });
                     let after_comment = starts
@@ -362,6 +361,14 @@ pub(super) fn is_header_port(port: &SyntaxNode) -> bool {
     list_owner(port, PORT_LIST).is_some_and(|it| matches!(it.kind(), MODULE_DECL | INTERFACE_DECL))
 }
 
+/// The dot of a named argument follows any attributes on the connection.
+pub(crate) fn connection_dot(arg: &SyntaxNode) -> Option<SyntaxToken> {
+    arg.children_with_tokens()
+        .find(|it| !it.kind().is_trivia() && it.kind() != ATTRIBUTES)
+        .filter(|it| it.kind() == DOT)?
+        .into_token()
+}
+
 /// Whether `arg` connects a port or a parameter of an instance.
 pub(crate) fn is_connection(arg: &SyntaxNode) -> bool {
     list_owner(arg, ARG_LIST).is_some_and(|it| matches!(it.kind(), INSTANCE | INSTANTIATION))
@@ -409,18 +416,17 @@ fn next_argument(comma: &SyntaxToken) -> Option<SyntaxNode> {
     (next.kind() == ARG).then_some(next)
 }
 
-/// A comma on the same line as the dot belongs to that row. A standalone
+/// A comma on the same line as the connection belongs to that row. A standalone
 /// heading before it labels the argument as well.
 pub(crate) fn prefixed_arg(comma: &SyntaxToken) -> Option<SyntaxNode> {
     if comma.kind() != COMMA || !starts_line(comma) {
         return None;
     }
     let arg = next_argument(comma)?;
-    let dot = first_significant(&arg)?;
-    let before = dot.prev_token()?;
+    let before = first_significant(&arg)?.prev_token()?;
     let adjacent = before == *comma
         || (before.kind() == WHITESPACE
             && !before.text().contains('\n')
             && before.prev_token().as_ref() == Some(comma));
-    (adjacent && dot.kind() == DOT && is_connection(&arg)).then_some(arg)
+    (adjacent && connection_dot(&arg).is_some() && is_connection(&arg)).then_some(arg)
 }

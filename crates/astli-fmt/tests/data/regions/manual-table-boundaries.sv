@@ -1,4 +1,5 @@
 // Interface ports leave the direction unwritten, even in a table of their own.
+(* astli_fmt_regions *)
 interface bus_if;
   logic data;
   modport host(input data);

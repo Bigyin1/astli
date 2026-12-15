@@ -142,6 +142,7 @@ fn fmt_takes_no_define_so_that_its_output_depends_on_the_file_alone() {
 fn astli_toml_sets_the_layout_found_from_a_directory_below_it() {
     let fixture = Fixture::new("fmt-config");
     let input = "\
+(* astli_fmt_regions *)
 module m;
 logic q;
 // Signals
@@ -160,6 +161,7 @@ endmodule
   module tail; endmodule
 ";
     let regions = "\
+(* astli_fmt_regions *)
 module m;
     logic q;
     // Signals
@@ -188,7 +190,7 @@ endmodule
 }
 
 #[test]
-fn comment_regions_are_always_enabled() {
+fn marked_comment_regions_are_always_enabled() {
     let fixture = Fixture::new("fmt-regions");
     let file = fixture.file("m.sv", "module m;\n// > Signals\nlogic q;\nendmodule\n");
     let output = driver(&fixture).args(["fmt", "m.sv"]);

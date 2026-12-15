@@ -29,7 +29,7 @@ fn style_prints_rules_and_a_config_without_reading_the_manifest() {
         "(* astli_fmt_skip *)",
         "## Expressions",
         "// > Heading",
-        "Nested comment regions are always enabled",
+        "(* astli_fmt_regions *)",
     ] {
         assert!(text.contains(rule), "style omits {rule:?}");
     }

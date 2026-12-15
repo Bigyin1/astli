@@ -38,7 +38,7 @@ A comment at the end of a line doesn't count towards `width`, so code that fits 
 
 ### Comment regions
 
-Comment regions are always active. Remove the old `comment-regions` key
+Explicit `// >` headings are always active. Remove the old `comment-regions` key
 from existing configurations before formatting.
 
 Write a standalone `// > Heading` in
@@ -95,7 +95,20 @@ put the comma on its own line before the heading.
 Explanatory comments immediately above the first declaration stay inside
 its region.
 
-A standalone `//` heading preserves an existing fold when its siblings
+To infer groups from existing indentation, put `(* astli_fmt_regions *)`
+before the first module or on a package or interface that opens the file.
+This opts in the entire file. Astli never inserts the attribute.
+
+```systemverilog
+(* astli_fmt_regions *)
+module example;
+  // Storage
+    logic valid;
+    logic ready;
+endmodule
+```
+
+In an opted-in file, a standalone `//` heading preserves an existing fold when its siblings
 already start deeper than the heading. In the body, a group can contain
 declarations, standalone macro calls with or without a trailing `;`,
 continuous `assign` statements, and procedural blocks such as `always_ff`.
@@ -252,7 +265,7 @@ if (a    |
 end
 ```
 
-Rows that exceed `width` can break further after operators. Set `max-pad = 0` to keep the breaks without adding alignment spaces. Expressions inside square brackets keep their compact formatting.
+Rows that exceed `width` can break further. If the first break in a chain puts an operator at the start of a line, additional breaks do the same. Otherwise the operator ends the line. Set `max-pad = 0` to keep the breaks without adding alignment spaces. Expressions inside square brackets keep their compact formatting.
 
 ## Disabling formatting (`(* astli_fmt_skip *)`)
 

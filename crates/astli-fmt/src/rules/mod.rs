@@ -6,9 +6,7 @@
 //!
 //! `layout` picks the rule for a node; the rules are in a module per area.
 
-use astli_syntax::{
-    SyntaxElement, SyntaxKind::*, SyntaxNode, SyntaxToken, first_significant, last_significant,
-};
+use astli_syntax::{SyntaxElement, SyntaxKind::*, SyntaxNode, SyntaxToken, last_significant};
 use rowan::NodeOrToken;
 
 use crate::comments::{Comments, Regions, VerbatimRange, line_directive};
@@ -23,8 +21,8 @@ mod list;
 mod preproc;
 mod stmt;
 
-pub(crate) use items::{macro_declarator, skipped};
-pub(crate) use list::{comma_first, is_connection, prefixed_arg};
+pub(crate) use items::{has_attribute, macro_declarator, skipped};
+pub(crate) use list::{comma_first, connection_dot, is_connection, prefixed_arg};
 pub(crate) use stmt::is_empty_stmt;
 
 /// The document for the file `root` holds, and the nodes no rule laid out.
@@ -230,9 +228,7 @@ impl Writer<'_> {
                     .parent()
                     .is_some_and(|parent| matches!(parent.kind(), INSTANCE | INSTANTIATION)) =>
             {
-                let named = node
-                    .children()
-                    .any(|arg| first_significant(&arg).is_some_and(|token| token.kind() == DOT));
+                let named = node.children().any(|arg| connection_dot(&arg).is_some());
                 // The guide requires connections aligned, however far one
                 // sticks out.
                 Doc::strict_table(self.list(node, named))

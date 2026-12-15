@@ -248,15 +248,14 @@ impl Writer<'_> {
         if arms.is_empty() {
             return self.verbatim(expr);
         }
-        let broken = arms.len() > 1
-            && arms.iter().any(|(_, _, _, colon)| {
-                colon
-                    .next_token()
-                    .is_some_and(|it| it.kind().is_trivia() && it.text().contains('\n'))
-            });
+        let broken = arms.iter().any(|(_, _, _, colon)| {
+            colon
+                .next_token()
+                .is_some_and(|it| it.kind().is_trivia() && it.text().contains('\n'))
+        });
         let separator = match (self.tight, broken) {
             (true, _) => Doc::Space,
-            (false, true) => Doc::HardLine,
+            (false, true) => Doc::ExprLine,
             (false, false) => Doc::Line,
         };
 
@@ -267,16 +266,25 @@ impl Writer<'_> {
                 let arm = condition.parent().expect("a ternary");
                 docs.push(self.comments.leading(&arm));
             }
+            let split = !self.tight && starts_on_new_line(value);
             docs.extend([
                 self.node(condition),
                 Doc::Space,
                 self.token(question),
-                Doc::Space,
+                if split { Doc::ExprLine } else { Doc::Space },
+            ]);
+            let arm = Doc::concat([
                 self.node(value),
                 Doc::Space,
                 self.token(colon),
                 separator.clone(),
             ]);
+            // A break after '?' alone need not force a second one after ':'.
+            docs.push(if split && arms.len() == 1 {
+                Doc::group(arm)
+            } else {
+                arm
+            });
         }
         docs.push(self.node(&last));
         for (condition, ..) in arms.iter().skip(1).rev() {
@@ -336,20 +344,29 @@ impl Writer<'_> {
     /// `(a | b) | c`, a level per operator, and generated code chains
     /// hundreds of operands.
     fn chain(&mut self, expr: &SyntaxNode, op: SyntaxKind, chain: &mut Chain) {
-        let mut links = vec![expr.clone()];
+        let mut links = Vec::new();
+        let mut current = expr.clone();
+        let mut leading = false;
         loop {
-            let (lhs, _, _) = link(&links[links.len() - 1]);
+            let (lhs, token, rhs) = link(&current);
+            let before = !self.tight && break_before(&token);
+            let after = !self.tight && starts_on_new_line(&rhs);
+            // Walking backwards leaves the first explicit break in charge
+            // of any extra breaks the printer needs to fit the width.
+            if before || after {
+                leading = before;
+            }
+            links.push((current, token, rhs, before, after));
             if lhs.kind() == BIN_EXPR && operator(&lhs) == Some(op) {
                 chain.row.push(self.comments.leading(&lhs));
-                links.push(lhs);
+                current = lhs;
             } else {
                 chain.row.push(self.node(&lhs));
                 break;
             }
         }
         chain.align |= !self.tight && links.len() > 1;
-        for (at, expr) in links.iter().enumerate().rev() {
-            let (_, token, rhs) = link(expr);
+        for (at, (expr, token, rhs, before, after)) in links.into_iter().enumerate().rev() {
             if self.tight {
                 if rhs.kind() == UNARY_EXPR {
                     chain
@@ -359,15 +376,11 @@ impl Writer<'_> {
                     chain.row.push(self.token(&token));
                 }
             } else {
-                chain.operator(
-                    self.token(&token),
-                    break_before(&token),
-                    starts_on_new_line(&rhs),
-                );
+                chain.operator(self.token(&token), before, after, leading);
             }
             self.operand(&rhs, op, chain);
             if at > 0 {
-                chain.row.push(self.comments.trailing(expr));
+                chain.row.push(self.comments.trailing(&expr));
             }
         }
     }
@@ -397,8 +410,7 @@ impl Writer<'_> {
                 let connection = expr.parent().is_some_and(|arg| {
                     arg.kind() == ARG
                         && super::is_connection(&arg)
-                        && astli_syntax::first_significant(&arg)
-                            .is_some_and(|token| token.kind() == DOT)
+                        && super::connection_dot(&arg).is_some()
                 });
                 let mut docs = vec![self.element(open)];
                 if let [NodeOrToken::Node(value)] = inner {
@@ -449,9 +461,11 @@ struct Chain {
 }
 
 impl Chain {
-    fn operator(&mut self, token: Doc, before: bool, after: bool) {
+    fn operator(&mut self, token: Doc, before: bool, after: bool, leading: bool) {
         if before {
             self.new_line();
+        } else if leading && !after {
+            self.row.push(Doc::Line);
         } else {
             if self.align {
                 self.row.push(if after {
@@ -466,7 +480,11 @@ impl Chain {
         if after {
             self.new_line();
         } else {
-            self.row.push(if before { Doc::Space } else { Doc::Line });
+            self.row.push(if before || leading {
+                Doc::Space
+            } else {
+                Doc::Line
+            });
         }
     }
 

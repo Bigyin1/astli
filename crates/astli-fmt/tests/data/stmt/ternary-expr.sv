@@ -1,7 +1,7 @@
 // A ternary chain that does not fit ends each condition's arm after its `:`,
 // and gives the final value a line of its own, all aligned under the first
-// condition. A chain written over several lines stays so; one ternary that
-// fits is joined.
+// condition. A chain written over several lines stays so; a single ternary keeps
+// explicit breaks after a question mark or colon.
 module m;
   assign a = b?c:d;
   assign e = sel_q ?

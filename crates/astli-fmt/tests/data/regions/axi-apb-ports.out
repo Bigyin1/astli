@@ -1,4 +1,5 @@
 // The APB heading ends three nested AXI regions at once.
+(* astli_fmt_regions *)
 module axi_apb_bridge (
   // Clocks
     input  logic        axi_aclk_i ,

@@ -15,8 +15,9 @@ The package requires Python 3.10 or later. A `manylinux2014` wheel is provided
 for CentOS 7 on x86-64.
 
 `--style` prints the formatting rules and a configuration example. `--init`
-creates an optional `astli.toml` in the current directory. Nested comment
-regions and column alignment work even without a configuration file.
+creates an optional `astli.toml` in the current directory. Explicit `// >`
+headings work in every file. For existing groups indented under ordinary
+`//` comments, put `(* astli_fmt_regions *)` before the first module.
 
 **Upgrading from 0.2.0 or earlier** — remove `comment-regions` from
 `[fmt]`. The formatter rejects the old key with either boolean value.

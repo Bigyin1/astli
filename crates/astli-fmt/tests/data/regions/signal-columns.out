@@ -1,4 +1,5 @@
 // Related groups share a name column. Each group pads its own bounds and semicolons.
+(* astli_fmt_regions *)
 module signals;
   // Control
     logic               enable  ;

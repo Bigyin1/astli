@@ -163,13 +163,17 @@ impl Writer<'_> {
         }
     }
 
-    /// An if branch keeps a line break before its single statement.
-    fn if_body(&mut self, body: &SyntaxNode, table: Option<usize>) -> Doc {
-        let doc = if matches!(body.kind(), BLOCK | CONSTRAINT_BLOCK) || !starts_on_new_line(body) {
+    /// Branches and loops keep a line break before a single statement.
+    fn control_body(&mut self, body: &SyntaxNode) -> Doc {
+        if matches!(body.kind(), BLOCK | CONSTRAINT_BLOCK) || !starts_on_new_line(body) {
             self.body(body)
         } else {
             Doc::indent(Doc::concat([Doc::HardLine, self.node(body)]))
-        };
+        }
+    }
+
+    fn if_body(&mut self, body: &SyntaxNode, table: Option<usize>) -> Doc {
+        let doc = self.control_body(body);
         let doc = if table.is_some() && body.kind() == BLOCK {
             join_assignment_tables(doc)
         } else {
@@ -369,7 +373,7 @@ impl Writer<'_> {
         }
         Doc::concat([
             self.token(keyword),
-            self.body(body),
+            self.control_body(body),
             if is_unlabelled_block(body) {
                 Doc::Space
             } else {
@@ -467,7 +471,7 @@ impl Writer<'_> {
             [NodeOrToken::Token(keyword), NodeOrToken::Node(body)]
                 if stmt.kind() == FOREVER_STMT =>
             {
-                Doc::concat([self.token(keyword), self.body(body)])
+                Doc::concat([self.token(keyword), self.control_body(body)])
             }
             [
                 NodeOrToken::Token(keyword),
@@ -477,7 +481,7 @@ impl Writer<'_> {
                 self.token(keyword),
                 Doc::Space,
                 self.node(header),
-                self.body(body),
+                self.control_body(body),
             ]),
             _ => self.verbatim(stmt),
         }

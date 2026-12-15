@@ -1,4 +1,5 @@
 // A region can contain one parameter or end before a different kind of item.
+(* astli_fmt_regions *)
 interface bus_if #(
 // > Width
 parameter int DataWidth=32,

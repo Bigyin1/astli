@@ -1,4 +1,5 @@
 // A manual fold can be the third level of a marked section.
+(* astli_fmt_regions *)
 interface irq_reg_bus;
   // > Interrupt registers
     // > Synchronizers

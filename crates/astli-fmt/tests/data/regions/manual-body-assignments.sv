@@ -1,4 +1,5 @@
 // Tabs establish a region that mixes declarations and continuous assignments.
+(* astli_fmt_regions *)
 module switch_signals;
   //------- Switch signals
 	logic enabled;

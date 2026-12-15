@@ -1,4 +1,5 @@
 // Like CVA6's miss handler, a group mixes single bits and long type names.
+(* astli_fmt_regions *)
 module cache_ports (
   // Requests
     output logic check_o,

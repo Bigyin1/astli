@@ -1,4 +1,5 @@
 // Inline and hidden comments leave the surrounding indentation alone.
+(* astli_fmt_regions *)
 module m;
 logic a; // region Inline
 // After inline

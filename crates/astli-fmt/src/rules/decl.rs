@@ -181,12 +181,12 @@ impl Writer<'_> {
                         .all(|var| !var.children_with_tokens().any(|it| it.kind() == EQ)) =>
             {
                 Doc::concat([
-                    self.spaced(vars),
+                    self.declaration_list(vars),
                     Doc::Mark(Column::Semicolon),
                     self.element(semi),
                 ])
             }
-            _ => self.spaced(names),
+            _ => self.declaration_list(names),
         };
         Doc::concat([
             self.spaced(head),
@@ -194,6 +194,31 @@ impl Writer<'_> {
             Doc::Space,
             rest,
         ])
+    }
+
+    /// Keep a declaration's rows and pack extra names under the first
+    /// declarator when a row runs out of space. Each name owns its comma.
+    fn declaration_list(&mut self, names: &[SyntaxElement]) -> Doc {
+        if names.len() <= 2 {
+            return self.spaced(names);
+        }
+        let mut parts = Vec::with_capacity(names.len());
+        for pair in names.chunks(2) {
+            if !parts.is_empty() {
+                parts.push(
+                    if pair[0]
+                        .as_node()
+                        .is_some_and(super::stmt::starts_on_new_line)
+                    {
+                        Doc::ExprLine
+                    } else {
+                        Doc::Line
+                    },
+                );
+            }
+            parts.push(self.spaced(pair));
+        }
+        Doc::align(Doc::Fill(parts.into()))
     }
 
     /// A `parameter` or `localparam`: its keyword, its type, and its names

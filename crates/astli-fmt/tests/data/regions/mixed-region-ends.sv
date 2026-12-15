@@ -1,4 +1,5 @@
 // Each first outdent ends the fold, regardless of the comment's spelling.
+(* astli_fmt_regions *)
 module mixed;
   // endregion Extra closer
   // By indentation

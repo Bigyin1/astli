@@ -1,4 +1,5 @@
 // A skipped item stays whole when its indentation drops.
+(* astli_fmt_regions *)
 module inside_skip;
   // Internal boundary
   logic flag;

@@ -1,4 +1,5 @@
 // An empty heading can precede a fold, and a single dedent can close two folds.
+(* astli_fmt_regions *)
 module bounds #(
   // Defaults
 

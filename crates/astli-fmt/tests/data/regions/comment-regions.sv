@@ -1,4 +1,5 @@
 // A branching directive stays at the margin and ends the fold before it.
+(* astli_fmt_regions *)
 module m (
 // Ports
 `ifdef CONFIG

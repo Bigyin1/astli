@@ -1,4 +1,5 @@
 // Mixed operators share the same column at the same indentation.
+(* astli_fmt_regions *)
 module accumulators;
   // Updates
     always_comb begin

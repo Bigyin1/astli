@@ -34,7 +34,9 @@
 //! formatter uses 100 columns, two spaces per level and a base padding
 //! limit of 12 spaces. Signal and ANSI port declarations allow twice that
 //! limit. In comment regions, the name column reserves room for packed
-//! dimensions separately. Comment regions add one indentation level. The rules are in
+//! dimensions separately. A `// >` heading adds one indentation level.
+//! The file attribute `(* astli_fmt_regions *)` also enables headings
+//! inferred from indentation under ordinary comments. The rules are in
 //! [`docs/formatter.md`](https://github.com/fischeti/astli/blob/main/docs/formatter.md).
 //!
 //! # One file, as written
@@ -276,16 +278,110 @@ mod tests {
     }
 
     #[test]
+    fn indentation_is_opted_in_once_for_the_whole_file() {
+        let source = "package p;
+  // Types
+    typedef int value_t;
+endpackage
+(* keep, astli_fmt_regions *)
+module m;
+  // Inputs
+    logic ready;
+endmodule
+module n;
+  // Outputs
+    logic valid;
+  // > Explicit
+  logic active;
+endmodule
+";
+        for (attr, expected) in [
+            (
+                "astli_fmt_regions",
+                vec!["// Types", "// Inputs", "// Outputs", "// > Explicit"],
+            ),
+            ("astli_fmt_regions_extra", vec!["// > Explicit"]),
+        ] {
+            let input = source.replace("astli_fmt_regions", attr);
+            let formatted = format_with(&input, Options::default());
+            for text in [input, formatted] {
+                let tree = SyntaxTree::parse("test.sv", text.clone());
+                let headings: Vec<_> = comment_regions(&tree)
+                    .into_iter()
+                    .map(|range| text[range].lines().next().unwrap())
+                    .collect();
+                assert_eq!(headings, expected);
+            }
+        }
+    }
+
+    #[test]
+    fn additional_breaks_follow_the_first_leading_operator() {
+        let source = "module m;
+assign y=first_value + second_value
+ - third_value + fourth_value;
+endmodule";
+        for max_pad in [0, 12] {
+            let result = format_with(
+                source,
+                Options {
+                    width: 32,
+                    max_pad,
+                    ..Options::default()
+                },
+            );
+            let rows: Vec<_> = result.lines().map(str::trim).collect();
+            assert_eq!(
+                &rows[2..5],
+                ["+ second_value", "- third_value", "+ fourth_value;"]
+            );
+        }
+    }
+
+    #[test]
+    fn long_declarations_pack_under_the_first_name() {
+        let source = "module m;
+logic [7:0] first_value, second_value, third_value, fourth_value, fifth_value;
+endmodule";
+        let result = format_with(
+            source,
+            Options {
+                width: 48,
+                ..Options::default()
+            },
+        );
+        assert!(result.contains("first_value, second_value,\n              third_value, fourth_value,\n              fifth_value"));
+        assert!(result.lines().all(|line| line.len() <= 48));
+    }
+
+    #[test]
+    fn wrapped_ternaries_stay_separate_in_calls_and_concatenations() {
+        let source = "module m;
+localparam int PageSize = max_size(256 * StrbWidth > 4096 ? 4096 : 256 * StrbWidth, StrbWidth);
+assign y = {sign, rounded[10] ? {5'd1, 10'd0} : {5'd0, rounded[9:0]}};
+endmodule";
+        for width in [44, 48, 56, 64, 80] {
+            format_with(
+                source,
+                Options {
+                    width,
+                    ..Options::default()
+                },
+            );
+        }
+    }
+
+    #[test]
     fn comment_regions_use_the_configured_indent_and_count_towards_width() {
         let source = concat!(
-            "module m;\r\n",
+            "(* astli_fmt_regions *)\r\nmodule m;\r\n",
             "  // Outer\r\n",
             "\t// Inner\r\n",
             "\t\tlogic y = f(aaaaaaaaaaaaa, bbbbbbbbbbbbb);\r\n",
             "endmodule",
         );
         let formatted = concat!(
-            "module m;\r\n",
+            "(* astli_fmt_regions *)\r\nmodule m;\r\n",
             "    // Outer\r\n",
             "        // Inner\r\n",
             "            logic y = f(aaaaaaaaaaaaa,\r\n",
@@ -302,7 +398,8 @@ mod tests {
 
     #[test]
     fn narrow_tables_keep_region_indentation_and_leading_commas() {
-        let source = "module m;
+        let source = "(* astli_fmt_regions *)
+module m;
   // Flags
     logic [15:0] flag;
     logic [0:11] value;

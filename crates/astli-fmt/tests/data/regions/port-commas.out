@@ -1,4 +1,5 @@
 // Siblings share the name column, but each group owns its trailing commas.
+(* astli_fmt_regions *)
 module bridge (
   // Clocks
     input  logic        clk_i     ,

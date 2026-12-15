@@ -1,4 +1,5 @@
 // AXI channel regions nest inside the module's port list.
+(* astli_fmt_regions *)
 module axi_lite_ports (
 input logic clk_i,
 input logic rst_ni,

@@ -1,3 +1,4 @@
+(* astli_fmt_regions *)
 module priorities;
   // Queue pointers
     always_ff @(posedge clk) begin

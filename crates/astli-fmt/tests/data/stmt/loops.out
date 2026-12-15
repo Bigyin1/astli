@@ -10,13 +10,15 @@ module m;
     for (int i = 0, j = 1; i < N; i++, j += 2) x = 1;
     for (i = 0;;) begin
     end
-    for (;;) @(posedge clk);
+    for (;;)
+      @(posedge clk);
     for (int unsigned i = 0; i < NumRequestsPerChannel; i++) data_q[i] = '0;
     while ((a)) begin
       a--;
     end
     repeat (2) @(posedge clk);
-    repeat (NumCycles) tick();
+    repeat (NumCycles)
+      tick();
     forever begin
       @(posedge clk);
     end

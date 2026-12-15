@@ -187,7 +187,7 @@ impl Writer<'_> {
             .iter()
             .filter(|it| it.kind() == ARG)
             .filter_map(SyntaxElement::as_node)
-            .find(|arg| first_significant(arg).is_some_and(|t| t.kind() == DOT))
+            .find(|arg| super::connection_dot(arg).is_some())
             && super::is_connection(arg)
             && let Some(scope) = arg.parent()
         {
@@ -564,13 +564,14 @@ fn ends_line(token: &SyntaxToken) -> bool {
         .is_some_and(|space| space.kind() == WHITESPACE && space.text().contains('\n'))
 }
 
-/// The attribute that asks for an item to be written as it was read.
-const SKIP: &str = "astli_fmt_skip";
-
 /// Whether `item` carries `(* astli_fmt_skip *)`. An attribute, rather than a
 /// comment, is part of the item, so it cannot come loose from it when lines
 /// move.
 pub(crate) fn skipped(item: &SyntaxNode) -> bool {
+    has_attribute(item, "astli_fmt_skip")
+}
+
+pub(crate) fn has_attribute(item: &SyntaxNode, attribute: &str) -> bool {
     let specs = (item.children().filter(|it| it.kind() == ATTRIBUTES)).flat_map(|attributes| {
         attributes
             .children()
@@ -579,6 +580,6 @@ pub(crate) fn skipped(item: &SyntaxNode) -> bool {
     specs.into_iter().any(|spec| {
         significant_child_tokens(&spec)
             .next()
-            .is_some_and(|name| name.text() == SKIP)
+            .is_some_and(|name| name.text() == attribute)
     })
 }

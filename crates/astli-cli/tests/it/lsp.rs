@@ -99,7 +99,7 @@ fn nested_comment_sections_fold_in_workspaces_and_packages() {
     fixture.file("astli.toml", "[workspace]\n");
     fixture.file("ip/astli.toml", "[package]\nname = \"ip\"\n");
     let ports = "\
-module m (
+(* astli_fmt_regions *) module m (
   // > AXI
     // > AW
       input logic awvalid_i,
@@ -127,7 +127,7 @@ endmodule
 ";
     let attributed_path = fixture.file("ip/attributed.sv", attributed);
     let interfaces = "\
-module interfaces (
+(* astli_fmt_regions *) module interfaces (
   input logic clk_i,
 
   // Bus interfaces
@@ -228,7 +228,7 @@ endmodule
 #[test]
 fn connections_fold_by_parent_and_channel_with_leading_commas() {
     let fixture = Fixture::new("lsp-instance-regions");
-    let source = "module top;
+    let source = "(* astli_fmt_regions *) module top;
   bridge #(
     // Widths
       .WIDTH(32)
@@ -314,7 +314,7 @@ fn the_packages_fmt_lays_out_what_the_server_formats() {
     let member_style = json!([
         {
             "range": signals,
-            "newText": "    // Signals\n        logic q;\n",
+            "newText": "    // Signals\n    logic q;\n",
         },
         {
             "range": bus,

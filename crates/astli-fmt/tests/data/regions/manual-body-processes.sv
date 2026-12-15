@@ -1,4 +1,5 @@
 // A single tab-indented process forms a region of its own.
+(* astli_fmt_regions *)
 module register_bank;
   //------- Registers
 	always_ff @(posedge clk_i or negedge rst_ni) begin

@@ -1,4 +1,5 @@
 // Alignment padding and wrapped expression lines can look like indentation.
+(* astli_fmt_regions *)
 module aligned_rows #(
   parameter int First  = 1,
   // Shares the previous parameter's type.

@@ -1,4 +1,5 @@
 // A tab-indented macro between declarations and assignments stays in the fold.
+(* astli_fmt_regions *)
 module registers;
   //------- Registers
     logic data_q;

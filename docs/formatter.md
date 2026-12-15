@@ -14,7 +14,7 @@ The target is
 [lowRISC's style guide](https://github.com/lowRISC/style-guides/blob/master/VerilogCodingStyle.md),
 which PULP follows too.
 
-- **Comment regions always add one indentation level.**
+- **Explicit comment regions always work.** Each adds one indentation level.
   A standalone `// > Heading` before a declaration groups
   sibling ports or parameters in a module or interface header, or port,
   signal, or parameter declarations in its body. In a package, headings group
@@ -25,7 +25,11 @@ which PULP follows too.
   at or left of an open heading ends its region. A change of declaration
   kind, a branch boundary, the end of the enclosing construct, or a blank
   line before an item without a heading also ends a marked region.
-  A standalone `//` preserves an existing fold when the next nonblank
+- **To infer regions from indentation**, put `(* astli_fmt_regions *)`
+  on the first module or on a package or interface that opens the file.
+  The attribute applies to the whole file, including later modules.
+  The formatter never inserts it. Without it, only `// >` starts a region.
+  With it, a standalone `//` preserves an existing fold when the next nonblank
   sibling is already deeper. A body fold can contain declarations,
   standalone macro calls with or without a trailing `;`, continuous
   `assign` statements, and procedural blocks such as `always_ff`.
@@ -37,6 +41,8 @@ which PULP follows too.
   the boundary of the enclosing construct. Tabs in the input use
   eight-column tab stops. An ordinary heading whose fold would include a
   skipped item uses the usual layout.
+  Indentation alone can make a commented-out statement or a synthesis
+  directive look like a heading. Keep such comments level with the code.
   Named connections in instances also support both kinds of headings.
   Put a heading above the leading comma when using comma-first style.
   Sibling groups share columns across blank lines. Nested groups have
@@ -57,7 +63,8 @@ which PULP follows too.
   A line that starts inside a token (a string, a block comment) or inside a
   `` `define ``'s body stays where it is; one its formals continue on moves.
 - **Named connections align** on both parentheses, separately for parameters
-  and ports. Leave at least one space before `(`. Pad one-line values on the
+  and ports, including connections with attributes. Leave at least one space
+  before `(`. Pad one-line values on the
   right, including empty connections. A multiline expression keeps its own
   closing parenthesis. Shorthand `.name` and `.*` keep their spelling.
 - **Leading commas** stay against the dot, with one space in place of
@@ -70,11 +77,11 @@ which PULP follows too.
   ```systemverilog
   bridge u_bridge (
      .clk_i (clk)
-    // AXI
-      // AW
+    // > AXI
+      // > AW
         ,.awvalid_i (valid  )
         ,.awaddr_i  (address)
-      // W
+      // > W
         ,.wdata_i   (data   )
     ,.irq_o (irq)
   );
@@ -88,7 +95,7 @@ which PULP follows too.
   rows without breaking alignment. Macros are measured as written.
 
   ```systemverilog
-  // Storage
+  // > Storage
     logic [ 3:0][  7:0] a       ;
     logic [15:0][127:0] matrix  ;
     logic [ 7:0]        fifo[N] ;
@@ -101,7 +108,7 @@ which PULP follows too.
   a run of `assign`s, of `force`s, or of procedural assignments. All
   procedural assignment operators share a column, including `=`, `<=`,
   `+=`, `|=` and `>>>=`.
-- **An `if` or `else` keeps a line break before a single statement** when
+- **A loop, `if` or `else` keeps a line break before a single statement** when
   written that way. Assignments align on their operator across neighboring
   `if` statements and between compatible `if` and `else` arms.
   An `else if` chain shares the operator column across indented assignments
@@ -156,17 +163,19 @@ which PULP follows too.
 
   ```systemverilog
   module bridge (
-    // Data
+    // > Data
       input  logic [ 7:0] data_i  ,
       inout  wire  [15:0] bus_io  ,
       output logic        ready_o ,
-    // Status
+    // > Status
       input  logic        en_i ,
       output logic        done_o
   );
   endmodule
   ```
 
+- **Variable and net declarations keep line breaks after commas.**
+  Additional names wrap under the first name when the row exceeds `width`.
 - **Every broken list is a table**, whether or not a directive stands in it:
   a module's, interface's or program's ports and parameters, a function's,
   task's, covergroup's, property's, sequence's or checker's arguments, a
@@ -248,7 +257,8 @@ We take the second, and the first only where the second cannot fit.
   type has it. It parses as a part-select, which takes none, and only the
   name's declaration, which the formatter does not read, says it is a type.
 - **Binary expressions keep explicit line breaks** before and after
-  operators. New breaks go after the operator. Each row keeps its operands
+  operators. New breaks follow the first explicit break in the chain.
+  With no explicit break they go after the operator. Each row keeps its operands
   together when they fit. If a row is too long, it breaks at each operator
   in the chain. Nested expressions and tighter-binding operands form
   separate groups.
@@ -280,7 +290,8 @@ We take the second, and the first only where the second cannot fit.
 - **A `for` header breaks at its `;`s**, all of them, each clause under the
   first, or a continuation in if that would pass the width: 26 broken
   headers in the corpus align after `(` to 15 that break after it.
-- **A ternary chain through its else arms is one group**, a priority mux with
+- **Ternaries preserve explicit breaks after `?` and `:`.**
+  A ternary chain through its else arms is one group, a priority mux with
   `c ? a :` on each line and the final value on a line of its own, 274 broken
   chains in the corpus to 224 that keep it with the last condition. One
   ternary breaks the same way, after its `:`. A chain the input broke stays

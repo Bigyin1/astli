@@ -1,4 +1,5 @@
 // Folds preserve nesting inside header lists and module items.
+(* astli_fmt_regions *)
 module aplic #(
   // Configuration
     parameter int IRQ_WIDTH = 32

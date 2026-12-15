@@ -201,6 +201,26 @@ struct Entry<'a> {
     trailing: &'a [Comment],
 }
 
+/// A file may start with a package or interface before its first module.
+/// Only an attribute on the first unit or the first module can opt in.
+fn infer_headings(root: &SyntaxNode, source: &str) -> bool {
+    const ATTRIBUTE: &str = "astli_fmt_regions";
+    if !source.contains(ATTRIBUTE) {
+        return false;
+    }
+    let mut units = root
+        .descendants()
+        .filter(|unit| matches!(unit.kind(), MODULE_DECL | INTERFACE_DECL | PACKAGE_DECL));
+    let Some(first) = units.next() else {
+        return false;
+    };
+    crate::rules::has_attribute(&first, ATTRIBUTE)
+        || (first.kind() != MODULE_DECL
+            && units
+                .find(|unit| unit.kind() == MODULE_DECL)
+                .is_some_and(|module| crate::rules::has_attribute(&module, ATTRIBUTE)))
+}
+
 impl Comments {
     pub(crate) fn regions(
         &self,
@@ -208,14 +228,18 @@ impl Comments {
         source: &str,
         verbatim: &[VerbatimRange],
     ) -> Regions {
+        let infer = infer_headings(root, source);
         let mut scopes = FxHashMap::<_, Headings>::default();
         for comment in self.comments.iter().filter(|comment| comment.heading()) {
             let Place::Leading(item) = &comment.place else {
                 continue;
             };
-            if let Some(scope) = item.parent() {
+            let marked = comment.marked();
+            if (infer || marked)
+                && let Some(scope) = item.parent()
+            {
                 let headings = scopes.entry(scope).or_default();
-                if comment.marked() {
+                if marked {
                     headings.marked = true;
                 } else {
                     headings.indented = true;
@@ -622,8 +646,8 @@ fn region_kind(
             Some(kind)
         }
         (ARG_LIST, ARG)
-            if first_significant(item)
-                .is_some_and(|t| t.kind() == DOT && !verbatim.contains(offset(&t).start)) =>
+            if crate::rules::connection_dot(item)
+                .is_some_and(|t| !verbatim.contains(offset(&t).start)) =>
         {
             Some(kind)
         }

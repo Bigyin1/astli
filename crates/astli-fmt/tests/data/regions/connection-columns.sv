@@ -1,4 +1,5 @@
 // Named parameters and ports choose comma placement independently.
+(* astli_fmt_regions *)
 module fabric;
   bridge #(
     // > Widths
