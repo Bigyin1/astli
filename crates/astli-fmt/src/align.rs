@@ -7,8 +7,8 @@
 //! the same place on every row, columns taken left to right. A row may leave
 //! out a column, or leave one empty: a cell at the start of a line holds
 //! nothing, and has no space after it either. An empty line ends a table and
-//! starts another; any other line between two rows, such as a comment, leaves
-//! it whole. Unless the table is strict, a column lines up only among
+//! starts another outside regions. Sibling regions share a table across
+//! empty lines. Unless the table is strict, a column lines up only among
 //! consecutive rows that need no more than `max_pad` of padding for it.
 //!
 //! A verbatim run moves as a block, and an aligned group's later lines stand
@@ -366,8 +366,9 @@ fn targets(rows: &[&[Cell]], max_pad: usize, packed: bool) -> Vec<Vec<usize>> {
                 if local && rows[row_at][at].region != rows[ends[from].0][0].region {
                     break;
                 }
-                // A different type prefix starts another set of packed ranges.
-                if matches!(index, Column::Packed(n) if n % 3 == 0) {
+                // Align bounds only when their opening brackets or colons
+                // line up, including after a change of type or signedness.
+                if matches!(index, Column::Packed(_)) {
                     let (first, pos, _) = ends[from];
                     if rows[row_at][at].column + shifts[row_at]
                         != rows[first][pos].column + shifts[first]

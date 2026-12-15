@@ -28,6 +28,13 @@ module signals;
   assign done=enable;
 endmodule
 
+// Different type prefixes must not move padding into the right bound.
+module mixed_types;
+  logic [3:0] a;
+  logic signed [15:0] b;
+  logic signed [3:11] c;
+endmodule
+
 // Standalone macros and opaque declarations do not set the name column.
 module macros;
   // Registers
