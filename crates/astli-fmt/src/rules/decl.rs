@@ -420,20 +420,24 @@ impl Writer<'_> {
         let mut prev: Option<&SyntaxElement> = None;
         let parent = type_ref.parent();
         let packed = matches!(parent.as_ref().map(SyntaxNode::kind), Some(VAR_DECL | PORT));
+        let signal =
+            !self.regions.is_empty() && parent.as_ref().is_some_and(|p| p.kind() == VAR_DECL);
         let port_type = parent
             .filter(|it| it.kind() == PORT)
             .and_then(|port| simple_port_type(&port, &children));
         let mut dimension = 0;
         for (at, child) in children.iter().enumerate() {
-            if port_type == Some(at) {
-                docs.push(Doc::Mark(Column::PortType));
-            }
             // A dimension before a `.` selects an element of an interface
             // port array, `bus[0].id_t`, and sits against the port's name.
             let select = child.kind() == DIMENSION
                 && (children[at..].iter())
                     .find(|it| it.kind() != DIMENSION)
                     .is_some_and(|it| it.kind() == DOT);
+            if port_type == Some(at)
+                || (signal && dimension == 0 && child.kind() == DIMENSION && !select)
+            {
+                docs.push(Doc::Mark(Column::BaseType));
+            }
             let tight = prev.is_some_and(|prev| {
                 (prev.kind() == DIMENSION && child.kind() == DIMENSION)
                     || prev.kind() == DOT
@@ -459,7 +463,7 @@ impl Writer<'_> {
             prev = Some(child);
         }
         if port_type == Some(children.len()) {
-            docs.push(Doc::Mark(Column::PortType));
+            docs.push(Doc::Mark(Column::BaseType));
         }
         Doc::concat(docs)
     }

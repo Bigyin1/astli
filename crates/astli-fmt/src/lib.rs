@@ -390,6 +390,31 @@ endmodule
     }
 
     #[test]
+    fn grouped_ranges_yield_to_names_on_narrow_lines() {
+        let source = "module m;
+  // > Storage
+request_status_t [1:0] state;
+logic [DEPTH-1:0] enabled;
+endmodule
+";
+        let layout = |width, max_pad| {
+            format_with(
+                source,
+                Options {
+                    width,
+                    max_pad,
+                    ..Options::default()
+                },
+            )
+        };
+        assert!(layout(48, 12).contains("logic            [DEPTH-1:0] enabled ;"));
+        let narrow = layout(40, 12);
+        assert!(narrow.contains("request_status_t [1:0] state   ;"));
+        assert!(narrow.contains("logic [DEPTH-1:0]      enabled ;"));
+        assert!(layout(48, 0).contains("logic [DEPTH-1:0] enabled;"));
+    }
+
+    #[test]
     fn signal_columns_allow_twice_max_pad() {
         let source = "module m;\nlogic a;\nlogic [31:0] b;\nlogic [3:0] c;\nendmodule\n";
         let pad = |max_pad| {

@@ -162,7 +162,7 @@ Consecutive declarations and statements of one kind are aligned in columns:
 
 | Element | Alignment Anchor |
 | :--- | :--- |
-| Signal declarations | Name, packed bounds per dimension, and semicolon for declarations without an initializer |
+| Signal declarations | Name, first `[` within a signal group, packed bounds per dimension, and semicolon for declarations without an initializer |
 | Port lists | Direction (`input`/`output`/`inout`), data type, port name, a default's `=`, and trailing commas in ANSI module and interface headers |
 | Parameter lists | Parameter keyword, data type, parameter name, and `=` operator |
 | Assignments (`assign`, `<=`, `=`) | Assignment operator |

@@ -81,8 +81,9 @@ which PULP follows too.
   ```
 
 - **Declaration names align** within a run and across sibling signal groups.
-  Each group aligns its own packed bounds and uninitialized declarations'
-  semicolons. Each packed dimension has separate columns. Unpacked
+  Within each signal group, the first `[` lines up even when the base types
+  differ. Each group aligns its own packed bounds and semicolons on
+  uninitialized declarations. Each packed dimension has separate columns. Unpacked
   dimensions stay against the name. Standalone macro calls can separate
   rows without breaking alignment. Macros are measured as written.
 

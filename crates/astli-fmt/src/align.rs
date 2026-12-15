@@ -23,8 +23,8 @@
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Column {
     Direction,
-    /// End of a simple port type, before its packed dimensions.
-    PortType,
+    /// End of a simple port type or a grouped signal's type before its packed dimensions.
+    BaseType,
     /// Three marks per dimension: after '[', after ':', before ']'.
     Packed(usize),
     /// The column a rule numbered, left to right.
@@ -205,7 +205,7 @@ fn table(rows: &[&[Cell]], text: &Text, pads: &mut Vec<(usize, usize)>) {
     // Keep the name column when combining the widest bounds costs too much.
     if rows.iter().zip(&row_pads).any(|(row, pads)| {
         row.iter().zip(pads).any(|(cell, pad)| {
-            matches!(cell.index, Column::PortType | Column::Packed(_)) && *pad > 0
+            matches!(cell.index, Column::BaseType | Column::Packed(_)) && *pad > 0
         }) && !complete(row, fitting(row, pads, text))
     }) {
         row_pads = targets(rows, text.max_pad, false);
@@ -359,7 +359,7 @@ fn targets(rows: &[&[Cell]], max_pad: usize, packed: bool) -> Vec<Vec<usize>> {
     let mut starts = vec![false; rows.len()];
     let mut row_pads: Vec<Vec<usize>> = rows.iter().map(|row| vec![0; row.len()]).collect();
     for index in indices {
-        let dimension = matches!(index, Column::PortType | Column::Packed(_));
+        let dimension = matches!(index, Column::BaseType | Column::Packed(_));
         if (!packed && dimension) || matches!(index, Column::Packed(n) if n % 3 == 2) {
             continue;
         }
@@ -378,6 +378,12 @@ fn targets(rows: &[&[Cell]], max_pad: usize, packed: bool) -> Vec<Vec<usize>> {
                 // Insert padding *before* a bound, measuring up to the next
                 // separator. The colon itself is included on every left bound.
                 let end = match index {
+                    // Outside comment groups only ports align the start of their ranges.
+                    Column::BaseType
+                        if row[at].region == 0 && row[0].index != Column::Direction =>
+                    {
+                        return None;
+                    }
                     Column::Packed(n) if n % 3 != 2 => {
                         let next = row.get(at + 1)?;
                         if next.index != Column::Packed(n + 1) {
