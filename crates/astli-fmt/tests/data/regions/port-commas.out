@@ -30,12 +30,12 @@ interface pins (
     input  logic [ 1:0][31:0] a[4][N]  ,
     output logic [15:0][ 7:0] lanes[8] ,
   // > Debug
-    inout  wire        pad_io ,
-    input  logic       test_i   = `DEFAULT(A, B) ,
-    input  logic       enable_i = 0 ,
+    inout  wire               pad_io                    ,
+    input  logic              test_i   = `DEFAULT(A, B) ,
+    input  logic              enable_i = 0              ,
   // > Status
-    output pkg::flag_t done_o ,
-    output pkg::flag_t last_without_comma_o
+    output pkg::flag_t        done_o ,
+    output pkg::flag_t        last_without_comma_o
 );
 endinterface
 
@@ -45,7 +45,7 @@ module conditional (
 `ifdef BUS
   // > Bus
     input  logic [`WIDTH-1:0] data_i ,
-    output logic ack_o ,
+    output logic              ack_o  ,
 `else
   input logic fallback_i ,
 `endif
@@ -58,8 +58,8 @@ endmodule
 
 // Inherited declarations, signed types and skipped text.
 module inherited (
-  input  logic a_i     ,
-               other_i ,
+  input  logic               a_i     ,
+                             other_i ,
   input  logic signed [ 3:0] data_i  ,
   output logic signed [15:0] total_o ,
   (* astli_fmt_skip *) input wire   skip_i,

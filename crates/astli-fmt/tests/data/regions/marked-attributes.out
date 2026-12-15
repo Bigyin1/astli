@@ -2,7 +2,7 @@
 module attributed_ports (
   // > Clocks
     (* keep = "true" *) input logic core_clk_i ,
-    input logic bus_clk_i ,
+    input                     logic bus_clk_i  ,
 
   // > Debug
     // > Outputs

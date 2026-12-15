@@ -89,8 +89,9 @@ which PULP follows too.
     logic [ 7:0]        fifo[N] ;
   ```
 
-  If space runs out, drop padding before closing parentheses or semicolons
-  first, then inside ranges. Split a table where names no longer fit.
+  If space runs out, drop padding before closing parentheses, port commas
+  or semicolons first, then inside ranges. Split a table where names no
+  longer fit.
 - **Assignments align** on their operator within a run of `assign`s, of
   `force`s, or of statements with one operator. The corpus aligns 64% of
   `<=` runs but 23% of `assign` runs; we align both, as we do declarations.
@@ -100,16 +101,14 @@ which PULP follows too.
   Within a run at one indentation level, `=` and `<=` share a column.
   Compound operators align by kind. This applies to statements on the
   same line as the condition too. `max-pad` and `width` apply.
-- **No cell takes more than 12 spaces of padding**, or `max-pad`. A column
-  lines up in runs of consecutive rows whose cells end within 12 of each
-  other, and a run that starts in one column starts in every column after it.
-  Tables authors align spread 11 to 14 columns at p90. Trailing comments and named connections are
-  exempt, the latter since the guide requires them aligned, and so is an
-  empty cell, a port's missing direction: its padding only indents the line,
-  and without it the type would stand in the direction's column. So one list
-  can split into runs that line up apart, the first entry alone if its type is
-  long: that is intended, since one long cell would otherwise pad every
-  other row past 12, or cost them all their alignment.
+- **Padding limits** apply to each column. The base limit is `max-pad`
+  (12 spaces by default). Signal declarations and ANSI ports of modules and
+  interfaces allow `2 × max-pad` (24 by default) for types, packed bounds,
+  names, commas and semicolons. Numeric and symbolic bounds line up together.
+  Assignment operators, including a port default's `=`, use the base limit.
+  A column starts a new run when it would need more padding. Setting
+  `max-pad = 0` disables optional padding in these columns. Named connections,
+  trailing comments and indentation for missing cells remain exempt.
 - **Parameter declarations align** in four columns, as the guide's header
   example does: the keyword, the type, the name, and the `=`. A name that
   takes the keyword and type of the one before it leaves their cells

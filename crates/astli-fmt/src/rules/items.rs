@@ -225,7 +225,15 @@ impl Writer<'_> {
 
     fn regular_items(&mut self, elements: &[SyntaxElement], line: &Doc) -> Doc {
         let mut docs = Vec::new();
-        let port_commas = ansi_ports(elements);
+        let ansi = ansi_ports(elements);
+        let table = |(run, rows)| {
+            let doc = Doc::concat(rows);
+            if run == Run::Of(VAR_DECL) || (ansi && run == Run::Of(PORT)) {
+                Doc::declaration_table(doc)
+            } else {
+                Doc::table(doc)
+            }
+        };
         // What the run is made of, and what it wrote.
         let mut run: Option<(Run, Vec<Doc>)> = None;
         let mut prev: Option<&SyntaxElement> = None;
@@ -266,7 +274,7 @@ impl Writer<'_> {
                 }
                 // A list that stays on one line has a space after each comma.
                 NodeOrToken::Token(comma) if comma.kind() == COMMA => {
-                    if port_commas
+                    if ansi
                         && prev.is_some_and(|it| it.kind() == PORT)
                         && let Some((Run::Of(PORT), rows)) = &mut run
                     {
@@ -297,8 +305,8 @@ impl Writer<'_> {
                             })))
             });
             if !joins {
-                if let Some((_, rows)) = run.take() {
-                    docs.push(Doc::table(Doc::concat(rows)));
+                if let Some(previous) = run.take() {
+                    docs.push(table(previous));
                 }
                 run = of.map(|of| (of, Vec::new()));
             }
@@ -308,8 +316,8 @@ impl Writer<'_> {
             }
             prev = Some(element);
         }
-        if let Some((_, rows)) = run {
-            docs.push(Doc::table(Doc::concat(rows)));
+        if let Some(last) = run {
+            docs.push(table(last));
         }
         Doc::concat(docs)
     }

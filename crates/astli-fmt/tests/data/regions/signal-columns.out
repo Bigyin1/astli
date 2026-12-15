@@ -1,19 +1,19 @@
 // Related groups share a name column. Each group pads its own bounds and semicolons.
 module signals;
   // Control
-    logic          enable  ;
-    logic [ 5:0]   state   ;
-    logic [15:0]   counter ;
+    logic               enable  ;
+    logic [ 5:0]        state   ;
+    logic [15:0]        counter ;
 
   // Data
-    logic          valid       ;
-    logic [  0: 7] data        ;
-    logic [127:10] data_buffer ;
+    logic               valid       ;
+    logic [  0: 7]      data        ;
+    logic [127:10]      data_buffer ;
 
     // Internal
       logic [       WIDTH-1:0] data_q   ;
       logic [BUFFER_WIDTH-1:0] buffer_q ;
-    logic          done        ;
+    logic               done        ;
   logic outside;
 
   // Matrices
@@ -38,11 +38,11 @@ endmodule
 // Standalone macros and opaque declarations do not set the name column.
 module macros;
   // Registers
-    logic [          7:0] data_d  ;
+    logic [          7:0] data_d      ;
     `FF(data_q, data_d, '0)
-    logic [         31:0] count_d ;
+    logic [         31:0] count_d     ;
     `CHECK(data_q);
-    logic flag;
+    logic                 flag        ;
     `TYPE(X,Y) signal_q;
     `BUS_TYPE [3:0] word;
     logic [   `WIDTH-1:0] a           ;

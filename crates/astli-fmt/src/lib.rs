@@ -31,8 +31,9 @@
 //!
 //! [`Options`] sets the width, the indentation, how far a column may pad
 //! to line up. By default the
-//! formatter uses 100 columns, two spaces per level and 12 spaces of
-//! padding. Comment regions add one indentation level. The rules are in
+//! formatter uses 100 columns, two spaces per level and a base padding
+//! limit of 12 spaces. Signal and ANSI port declarations allow twice that
+//! limit. Comment regions add one indentation level. The rules are in
 //! [`docs/formatter.md`](https://github.com/fischeti/astli/blob/main/docs/formatter.md).
 //!
 //! # One file, as written
@@ -121,9 +122,10 @@ pub struct Options {
     pub width: usize,
     /// The spaces of one level of indentation.
     pub indent: usize,
-    /// The most padding a cell takes to line up with its column. A trailing
-    /// comment and a named connection are exempt. Zero lines up only cells
-    /// that already end together, and a value past `width` never limits.
+    /// Base padding limit per column. Signal and ANSI port declarations
+    /// allow twice this much, except for a default's `=`. Trailing comments
+    /// and named connections are exempt. Zero disables optional padding in
+    /// the columns subject to this limit.
     pub max_pad: usize,
 }
 
@@ -348,7 +350,7 @@ endmodule
     }
 
     #[test]
-    fn max_pad_limits_how_far_a_column_lines_up() {
+    fn signal_columns_allow_twice_max_pad() {
         let source = "module m;\nlogic a;\nlogic [31:0] b;\nlogic [3:0] c;\nendmodule\n";
         let pad = |max_pad| {
             let options = Options {
@@ -362,12 +364,41 @@ endmodule
             "module m;\n  logic a;\n  logic [31:0] b;\n  logic [3:0] c;\nendmodule\n"
         );
         assert_eq!(
-            pad(5),
+            pad(3),
             "module m;\n  logic a;\n  logic [31:0] b ;\n  logic [ 3:0] c ;\nendmodule\n"
         );
         assert_eq!(
-            pad(usize::MAX),
+            pad(4),
             "module m;\n  logic        a ;\n  logic [31:0] b ;\n  logic [ 3:0] c ;\nendmodule\n"
         );
+        assert_eq!(pad(usize::MAX), pad(4));
+    }
+
+    #[test]
+    fn doubled_padding_stops_at_the_limit_and_leaves_assignments_alone() {
+        let source = "module m(input logic a, input logic abcdef, output logic y);
+logic a;
+logic abcdef;
+assign a=0;
+assign abcdef=1;
+endmodule
+";
+        let pad = |max_pad| {
+            format_with(
+                source,
+                Options {
+                    max_pad,
+                    ..Options::default()
+                },
+            )
+        };
+        // The extra five columns and the space before punctuation need six.
+        let wide = pad(3);
+        assert!(wide.contains("input  logic a      ,\n  input  logic abcdef ,"));
+        assert!(wide.contains("logic a      ;\n  logic abcdef ;"));
+        assert!(wide.contains("assign a = 0;\n  assign abcdef = 1;"));
+        let narrow = pad(2);
+        assert!(narrow.contains("input  logic a ,\n  input  logic abcdef ,"));
+        assert!(narrow.contains("logic a;\n  logic abcdef;"));
     }
 }

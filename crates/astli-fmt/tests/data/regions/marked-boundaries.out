@@ -22,7 +22,7 @@ interface bus_if #(
     logic [DataWidth-1:0] payload;
 
   // Status
-    logic busy;
+    logic                 busy;
   logic done;
 
   // A flat explanation.
@@ -33,7 +33,7 @@ interface bus_if #(
   logic missing_space ;
   // > Empty section
   // > Last declaration
-    int   count;
+    int                   count;
 endinterface
 
 // A marked heading groups connections but leaves procedural statements alone.

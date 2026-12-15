@@ -8,8 +8,8 @@
 //! out a column, or leave one empty: a cell at the start of a line holds
 //! nothing, and has no space after it either. An empty line ends a table and
 //! starts another outside regions. Sibling regions share a table across
-//! empty lines. Unless the table is strict, a column lines up only among
-//! consecutive rows that need no more than `max_pad` of padding for it.
+//! empty lines. A column lines up among consecutive rows that fit the
+//! table's padding limit.
 //!
 //! A verbatim run moves as a block, and an aligned group's later lines stand
 //! under something on its first, so when padding moves the first line of
@@ -36,13 +36,33 @@ pub(crate) enum Column {
     Comment,
 }
 
+/// Signal and ANSI port declarations often mix scalars with long packed types.
+/// Named connections keep their columns as long as they fit the line.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum Padding {
+    Normal,
+    Declaration,
+    Unlimited,
+}
+
+impl Padding {
+    fn limit(self, column: Column, max_pad: usize) -> usize {
+        match self {
+            Self::Unlimited => usize::MAX,
+            // A port's default value still uses the ordinary limit for `=`.
+            Self::Declaration if column != Column::At(2) => max_pad.saturating_mul(2),
+            _ => max_pad,
+        }
+    }
+}
+
 /// Where the printer wrote the end of a cell.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Cell {
     /// The table the cell is in, unique within one printing.
     pub table: usize,
-    /// Whether the table keeps a row that sticks out.
-    pub strict: bool,
+    /// How far this table's columns may move.
+    pub padding: Padding,
     /// The column of the table the cell ends.
     pub index: Column,
     /// How many empty lines were printed before the cell.
@@ -145,8 +165,7 @@ struct Text<'a> {
     /// Where each comment at the end of a line starts, in bytes, in order.
     comments: &'a [usize],
     width: usize,
-    /// The most padding a cell other than a comment takes, unless its table
-    /// is strict.
+    /// Base limit before applying the table's padding policy.
     max_pad: usize,
 }
 
@@ -308,8 +327,8 @@ fn room(row: &[Cell], row_pads: &[usize], at: usize, text: &Text) -> Option<usiz
 }
 
 /// The padding of each cell of each row that lines its columns up, taken
-/// left to right. Unless the table is strict, a column lines up in runs of
-/// consecutive rows whose cells end within `max_pad` of each other, so that
+/// left to right. A column lines up in runs of consecutive rows whose
+/// cells end within the column's padding limit of each other, so that
 /// no cell but a comment takes more, and a run that starts in one column
 /// starts in every column after it. An empty cell joins the run it is in
 /// however far it ends from the others: its padding only indents its line,
@@ -321,7 +340,7 @@ fn targets(rows: &[&[Cell]], max_pad: usize, packed: bool) -> Vec<Vec<usize>> {
         .collect();
     indices.sort_unstable();
     indices.dedup();
-    let strict = rows.first().is_some_and(|row| row[0].strict);
+    let padding = rows[0][0].padding;
 
     // How far each row's text has moved right, and each cell's padding.
     let mut shifts = vec![0; rows.len()];
@@ -360,7 +379,9 @@ fn targets(rows: &[&[Cell]], max_pad: usize, packed: bool) -> Vec<Vec<usize>> {
                 Some((row_at, at, end + space + shift))
             })
             .collect();
-        let limit = max_pad.saturating_sub(usize::from(terminator));
+        let limit = padding
+            .limit(index, max_pad)
+            .saturating_sub(usize::from(terminator));
         let mut from = 0;
         while from < ends.len() {
             // Where the run's cells end, and those of them with something in.
@@ -382,7 +403,7 @@ fn targets(rows: &[&[Cell]], max_pad: usize, packed: bool) -> Vec<Vec<usize>> {
                     }
                 }
                 let empty = rows[row_at][at].empty;
-                let limited = !strict && index != Column::Comment && !empty;
+                let limited = index != Column::Comment && !empty;
                 if to > from && limited {
                     let started = starts[ends[to - 1].0 + 1..=row_at].contains(&true);
                     let far =

@@ -28,7 +28,7 @@ Project-wide formatting rules can be specified in the `[fmt]` table of your `ast
 [fmt]
 width = 100   # Maximum line length in columns (default: 100)
 indent = 2    # Spaces per indentation level (default: 2)
-max-pad = 12  # Maximum padding spaces inserted to vertically align tokens (default: 12)
+max-pad = 12  # Base alignment limit in spaces. Signals and ANSI ports allow twice this.
 exclude = ["hw/vendor", "hw/legacy/**/*.sv"]  # Files to leave as they are (default: none)
 ```
 
@@ -143,7 +143,12 @@ A directory excludes everything under it. An excluded file is left alone even wh
 
 `exclude` also lets an existing project adopt `astli fmt` a directory at a time: exclude what isn't formatted yet, turn on `astli fmt --check` in CI, and shorten the list as you go.
 
-`max-pad` is the most padding `astli` inserts to line a token up with the lines around it. `0` aligns only what already lines up, and a value of `width` or more aligns regardless of distance. The default, 12, aligns related declarations without pushing a whole block to the right because one name is long.
+`max-pad` sets the base limit per column, 12 spaces by default. Signal declarations
+and ANSI ports in module and interface headers allow `2 × max-pad` (24 spaces
+by default) for types, packed bounds, names, commas and semicolons. Numeric
+and symbolic bounds can share a column. Assignment operators and the `=` of
+a default value keep the base limit. Set `max-pad = 0` to disable optional
+padding in these columns.
 
 ## Vertical column alignment
 
@@ -203,7 +208,7 @@ logic [7:0]  data_q  ;
 int unsigned counter ;
 ```
 
-A change from declarations to `assign` statements or padding beyond `max-pad` starts a new run. Assignments under adjacent `if` and `else` branches can share a column for `=` and `<=`.
+A change from declarations to `assign` statements or padding beyond the column's limit starts a new run. Assignments under adjacent `if` and `else` branches can share a column for `=` and `<=`.
 
 ## Disabling formatting (`(* astli_fmt_skip *)`)
 

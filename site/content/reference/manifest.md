@@ -233,7 +233,7 @@ Sets automated code layout and formatting rules for `astli fmt`. In a workspace 
 | :--- | :--- | :--- |
 | `width` | `100` | Maximum line width in columns before wrapping. |
 | `indent` | `2` | Number of spaces per indentation level. |
-| `max-pad` | `12` | Maximum padding spaces inserted to vertically align tokens in columns. |
+| `max-pad` | `12` | Base padding limit per column in spaces. Signal declarations and ANSI ports allow twice this for types, packed bounds, names, commas and semicolons. |
 | `exclude` | `[]` | Glob patterns of files to leave unformatted, relative to the manifest; a directory excludes everything below it. Applies to files passed on the command line as well. |
 
 See [Formatting](../formatting.md#configuration) and [Excluding files](../formatting.md#excluding-files-from-formatting).

@@ -18,7 +18,7 @@
 
 use std::rc::Rc;
 
-use crate::align::{Cell, Column, Continuation, align};
+use crate::align::{Cell, Column, Continuation, Padding, align};
 use crate::verbatim::columns;
 
 /// A document to lay out.
@@ -59,9 +59,8 @@ pub(crate) enum Doc {
     /// Shared, since a [`Doc::Prefer`] holds the same parts in both of its
     /// layouts, and a copy for each would double with every level of nesting.
     Fill(Rc<[Doc]>),
-    /// Rows whose cells line up, with an ID for each group of rows. A strict
-    /// table keeps a row that sticks out far past the others in its columns.
-    Table(Box<Doc>, bool, usize),
+    /// Rows with a shared padding policy and an ID for each group of rows.
+    Table(Box<Doc>, Padding, usize),
     /// Selects a group of the enclosing table or leaves the rows outside it.
     TableRows(Box<Doc>, Option<usize>),
     /// The end of a cell in the given column of the innermost enclosing
@@ -111,18 +110,22 @@ impl Doc {
     }
 
     pub(crate) fn table(doc: Doc) -> Doc {
-        Doc::Table(Box::new(doc), false, 1)
+        Doc::Table(Box::new(doc), Padding::Normal, 1)
+    }
+
+    pub(crate) fn declaration_table(doc: Doc) -> Doc {
+        Doc::Table(Box::new(doc), Padding::Declaration, 1)
     }
 
     pub(crate) fn strict_table(doc: Doc) -> Doc {
-        Doc::Table(Box::new(doc), true, 1)
+        Doc::Table(Box::new(doc), Padding::Unlimited, 1)
     }
 
     pub(crate) fn table_groups(doc: Doc, groups: usize) -> Doc {
         if groups == 0 {
             doc
         } else {
-            Doc::Table(Box::new(doc), false, groups)
+            Doc::Table(Box::new(doc), Padding::Normal, groups)
         }
     }
 
@@ -273,8 +276,8 @@ struct Command<'a> {
     /// What the lines it breaks are aligned under, if anything.
     anchor: Option<Anchor>,
     mode: Mode,
-    /// The innermost table it is in, and whether that is strict.
-    table: Option<(usize, bool)>,
+    /// The innermost table and its padding policy.
+    table: Option<(usize, Padding)>,
     doc: Work<'a>,
 }
 
@@ -332,7 +335,7 @@ struct Printer {
     cells: Vec<Cell>,
     /// The cells that end at the start of the line not yet written, each
     /// with nothing in it.
-    leading: Vec<(usize, bool, Column)>,
+    leading: Vec<(usize, Padding, Column)>,
     continuations: Vec<Continuation>,
     /// Whether this is a trial printing, which runs no trials of its own.
     trial: bool,
@@ -435,11 +438,11 @@ impl Printer {
                     };
                     stack.push(doc);
                 }
-                Doc::Table(doc, strict, groups) => {
+                Doc::Table(doc, padding, groups) => {
                     let first = self.tables + 1;
                     self.tables += groups;
                     stack.push(Command {
-                        table: Some((first, *strict)),
+                        table: Some((first, *padding)),
                         ..command.inner(doc)
                     });
                 }
@@ -448,7 +451,7 @@ impl Printer {
                         table: command
                             .table
                             .zip(*group)
-                            .map(|((first, strict), group)| (first + group, strict)),
+                            .map(|((first, padding), group)| (first + group, padding)),
                         ..command.inner(doc)
                     });
                 }
@@ -662,12 +665,12 @@ impl Printer {
     /// Notes where a cell of `table` ends: after the last text, and before
     /// any separation still pending. A cell at the start of a line is empty,
     /// and ends after the indentation once that is written.
-    fn cell(&mut self, table: Option<(usize, bool)>, index: Column) {
-        let Some((table, strict)) = table else {
+    fn cell(&mut self, table: Option<(usize, Padding)>, index: Column) {
+        let Some((table, padding)) = table else {
             return;
         };
         if let Gap::Lines { .. } = self.gap {
-            self.leading.push((table, strict, index));
+            self.leading.push((table, padding, index));
             return;
         }
         // The space that ends an escaped identifier separates it from what
@@ -675,7 +678,7 @@ impl Printer {
         let space = usize::from(self.out.ends_with(' '));
         self.cells.push(Cell {
             table,
-            strict,
+            padding,
             index,
             block: self.block,
             region: self.regions.last().copied().unwrap_or_default(),
@@ -762,10 +765,10 @@ impl Printer {
                 self.out.extend(std::iter::repeat_n(' ', indent));
                 self.column = indent;
                 self.indent = indent;
-                for (table, strict, index) in std::mem::take(&mut self.leading) {
+                for (table, padding, index) in std::mem::take(&mut self.leading) {
                     self.cells.push(Cell {
                         table,
-                        strict,
+                        padding,
                         index,
                         block: self.block,
                         region: self.regions.last().copied().unwrap_or_default(),
