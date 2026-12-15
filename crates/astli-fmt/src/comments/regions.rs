@@ -1,7 +1,7 @@
 //! Region boundaries from standalone comments and the items they label.
 //!
-//! The first layout identifies the comments that stand outside verbatim
-//! runs. The second uses their boundaries to adjust the printed indentation.
+//! Estimate boundaries before layout and check them against any runs
+//! the writer had to leave verbatim.
 
 use std::{cell::OnceCell, ops::Range};
 
@@ -63,10 +63,10 @@ impl VerbatimRanges {
 }
 
 /// Boundaries by byte offset. A heading can also end a region above it.
-#[derive(Default)]
+#[derive(Default, PartialEq, Eq)]
 pub(crate) struct Regions(FxHashMap<usize, RegionBoundary>);
 
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub(super) struct RegionBoundary {
     /// The first byte outside the region this heading opens.
     pub(super) end: Option<usize>,
@@ -132,8 +132,13 @@ impl Regions {
 }
 
 impl Comment {
+    /// Before layout any independent comment may be written by a rule.
+    fn independent(&self) -> bool {
+        !self.continues && self.written.get() != Some(Written::Verbatim)
+    }
+
     fn standalone(&self) -> bool {
-        self.written.get() == Some(Written::Comment) && !self.continues && self.lines_before > 0
+        self.independent() && self.lines_before > 0
     }
 
     fn heading(&self) -> bool {
@@ -201,10 +206,11 @@ struct Entry<'a> {
     trailing: &'a [Comment],
 }
 
+const ATTRIBUTE: &str = "astli_fmt_regions";
+
 /// A file may start with a package or interface before its first module.
 /// Only an attribute on the first unit or the first module can opt in.
 fn infer_headings(root: &SyntaxNode, source: &str) -> bool {
-    const ATTRIBUTE: &str = "astli_fmt_regions";
     if !source.contains(ATTRIBUTE) {
         return false;
     }
@@ -222,6 +228,20 @@ fn infer_headings(root: &SyntaxNode, source: &str) -> bool {
 }
 
 impl Comments {
+    pub(crate) fn may_have_regions(&self, source: &str) -> bool {
+        source.contains(ATTRIBUTE) || self.comments.iter().any(Comment::marked)
+    }
+
+    /// A retry uses the same comment placements. Only independent comments
+    /// can be boundaries, so a continuation never has to change places.
+    pub(crate) fn prepare_layout(&mut self, regions: &Regions) {
+        for comment in &mut self.comments {
+            comment.written.set(None);
+            comment.region = regions.boundary(offset(&comment.token).start);
+            debug_assert!(!comment.continues || comment.region == RegionBoundary::default());
+        }
+    }
+
     pub(crate) fn regions(
         &self,
         root: &SyntaxNode,
@@ -508,7 +528,7 @@ impl Comments {
             if kind != previous || blank {
                 let end = leading
                     .iter()
-                    .find(|it| it.written.get() == Some(Written::Comment) && !it.continues)
+                    .find(|it| it.independent())
                     .map_or(at, |it| offset(&it.token).start);
                 let before_item = end == at && matches!(entry.kind, PORT | PARAM_DECL | ARG);
                 close(open.drain(..), end, before_item, last_item);

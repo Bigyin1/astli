@@ -83,7 +83,7 @@ enum Place {
 }
 
 impl Comments {
-    pub(crate) fn new(root: &SyntaxNode, source: &str, regions: &Regions) -> Comments {
+    pub(crate) fn new(root: &SyntaxNode, source: &str) -> Comments {
         let mut comments = Vec::new();
         let mut prev: Option<SyntaxToken> = None;
         // The comments since `prev`, each with the newlines before it.
@@ -102,20 +102,13 @@ impl Comments {
                 }
                 _ => {
                     let gap = std::mem::take(&mut gap);
-                    place(
-                        &mut comments,
-                        source,
-                        gap,
-                        prev.as_ref(),
-                        Some(&token),
-                        regions,
-                    );
+                    place(&mut comments, source, gap, prev.as_ref(), Some(&token));
                     prev = Some(token.clone());
                 }
             }
             end = offset(&token).end;
         }
-        place(&mut comments, source, gap, prev.as_ref(), None, regions);
+        place(&mut comments, source, gap, prev.as_ref(), None);
 
         Comments::index(comments)
     }
@@ -340,7 +333,6 @@ fn place(
     gap: Vec<(SyntaxToken, usize)>,
     prev: Option<&SyntaxToken>,
     next: Option<&SyntaxToken>,
-    regions: &Regions,
 ) {
     if gap.is_empty() {
         return;
@@ -365,13 +357,8 @@ fn place(
         on_prev_line &= lines_before == 0;
         let start = offset(&token).start;
         let column = column(source, start);
-        let region = regions.boundary(start);
         let continues = above.as_ref().filter(|(above, _)| {
-            region.end.is_none()
-                && region.dedents == 0
-                && lines_before == 1
-                && token.kind() == LINE_COMMENT
-                && *above == column
+            lines_before == 1 && token.kind() == LINE_COMMENT && *above == column
         });
         if let Some((_, place)) = continues {
             let place = place.clone();
@@ -383,7 +370,7 @@ fn place(
                 column,
                 continues: true,
                 place,
-                region,
+                region: RegionBoundary::default(),
                 written: Cell::new(None),
             });
             continue;
@@ -423,7 +410,7 @@ fn place(
             column,
             continues: false,
             place,
-            region,
+            region: RegionBoundary::default(),
             written: Cell::new(None),
         });
     }
@@ -473,7 +460,7 @@ mod tests {
     }
 
     fn comments(tree: &SyntaxTree) -> Comments {
-        Comments::new(tree.root(), tree.source(), &Regions::default())
+        Comments::new(tree.root(), tree.source())
     }
 
     fn places(source: &str) -> Vec<String> {

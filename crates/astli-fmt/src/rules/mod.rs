@@ -31,35 +31,52 @@ pub(crate) fn write(
     source: &str,
     find_boundaries: bool,
 ) -> (Doc, Vec<SyntaxNode>) {
-    let empty = Regions::default();
-    let (writer, doc) = write_with_comments(root, source, &empty, find_boundaries);
-    let regions = writer.comment_regions(root);
-    if regions.is_empty() {
-        return (doc, writer.unformatted);
-    }
-    drop((writer, doc));
+    let comments = Comments::new(root, source);
+    let check = find_boundaries && comments.may_have_regions(source);
+    let regions = if check {
+        comments.regions(root, source, &[])
+    } else {
+        Regions::default()
+    };
+    let (writer, doc) = write_with_comments(root, source, comments, &regions, check);
 
-    // The first layout determines which boundaries are outside verbatim runs.
-    // The second keeps those boundaries separate from ordinary comments.
-    let (writer, doc) = write_with_comments(root, source, &regions, false);
+    // Verbatim runs can hide a heading or prevent a dedent. Only rebuild
+    // the document if accounting for those runs changes a boundary.
+    if let Some(ranges) = &writer.verbatim_ranges
+        && !ranges.is_empty()
+    {
+        let checked = writer.comments.regions(root, source, ranges);
+        if checked != regions {
+            drop(doc);
+            let (writer, doc) = write_with_comments(root, source, writer.comments, &checked, false);
+            return (doc, writer.unformatted);
+        }
+    }
     (doc, writer.unformatted)
 }
 
 pub(crate) fn comment_regions(root: &SyntaxNode, source: &str) -> Regions {
+    let comments = Comments::new(root, source);
     let empty = Regions::default();
-    let (writer, _) = write_with_comments(root, source, &empty, true);
-    writer.comment_regions(root)
+    let (writer, _) = write_with_comments(root, source, comments, &empty, true);
+    writer.comments.regions(
+        root,
+        source,
+        writer.verbatim_ranges.as_deref().unwrap_or_default(),
+    )
 }
 
 fn write_with_comments<'a>(
     root: &SyntaxNode,
     source: &'a str,
+    mut comments: Comments,
     regions: &'a Regions,
     find_boundaries: bool,
 ) -> (Writer<'a>, Doc) {
+    comments.prepare_layout(regions);
     let mut writer = Writer {
         source,
-        comments: Comments::new(root, source, regions),
+        comments,
         regions,
         verbatim_ranges: find_boundaries.then(Vec::new),
         unformatted: Vec::new(),
@@ -88,14 +105,6 @@ struct Writer<'a> {
 }
 
 impl Writer<'_> {
-    fn comment_regions(&self, root: &SyntaxNode) -> Regions {
-        self.verbatim_ranges
-            .as_deref()
-            .map_or_else(Regions::default, |ranges| {
-                self.comments.regions(root, self.source, ranges)
-            })
-    }
-
     /// What `write` writes, as inside `[…]`: see [`Writer::tight`].
     fn tightly(&mut self, write: impl FnOnce(&mut Self) -> Doc) -> Doc {
         let tight = std::mem::replace(&mut self.tight, true);

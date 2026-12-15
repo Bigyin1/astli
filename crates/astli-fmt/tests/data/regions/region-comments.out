@@ -33,3 +33,13 @@ module implicit;
   // The declaration below is outside both regions.
   logic done;
 endmodule
+
+// A skipped declaration ends the region. A continued comment stays with its row.
+module continued;
+  // > State
+    logic a          ; // tail
+                       // > not a heading
+    logic next_state ;
+  (* astli_fmt_skip *) logic raw    ;
+  logic outside;
+endmodule
