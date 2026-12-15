@@ -188,12 +188,12 @@ struct Headings {
     indented: bool,
 }
 
-/// One direct child of a declaration list or branch and the comments the
-/// formatter writes next to it.
+/// One direct child of a module, interface, header list or branch and the
+/// comments the formatter writes next to it.
 struct Entry<'a> {
     token: SyntaxToken,
     kind: SyntaxKind,
-    declaration: Option<SyntaxKind>,
+    region_kind: Option<SyntaxKind>,
     leading: &'a [Comment],
     trailing: &'a [Comment],
 }
@@ -288,7 +288,7 @@ impl Comments {
                 Some(Entry {
                     token,
                     kind: element.kind(),
-                    declaration: item.and_then(|item| declaration_kind(owner, item, verbatim)),
+                    region_kind: item.and_then(|item| region_kind(owner, item, verbatim)),
                     leading: comments(leading),
                     trailing: comments(trailing),
                 })
@@ -325,7 +325,7 @@ impl Comments {
             for comment in entry.leading.iter().filter(|it| it.standalone()) {
                 let start = offset(&comment.token).start;
                 let boundary =
-                    if entry.declaration.is_some() && comment.heading() && !comment.marked() {
+                    if entry.region_kind.is_some() && comment.heading() && !comment.marked() {
                         first_heading = Some(first_heading.map_or(start, |first| first.min(start)));
                         Boundary::Heading(IndentedHeading {
                             first_item: at,
@@ -336,7 +336,7 @@ impl Comments {
                     };
                 boundaries.insert(start, boundary);
             }
-            if entry.kind.is_node() && entry.declaration.is_none() {
+            if entry.kind.is_node() && entry.region_kind.is_none() {
                 limit = at;
             }
         }
@@ -424,7 +424,9 @@ impl Comments {
             let token = &entry.token;
             let at = offset(token).start;
             let leading = entry.leading;
-            let kind = entry.declaration;
+            // Marked headings group declarations by kind. Continuous
+            // assignments can join a fold already indented in the source.
+            let kind = entry.region_kind.filter(|&kind| kind != CONTINUOUS_ASSIGN);
             // A blank before a heading is allowed. A blank after the last
             // heading or before an unlabelled row separates the declarations.
             let last_heading = leading
@@ -541,8 +543,8 @@ fn blank_line(space: SyntaxToken) -> bool {
     space.kind() == WHITESPACE && space.text().matches('\n').count() > 1
 }
 
-/// A declaration that can move relative to its heading.
-fn declaration_kind(
+/// A row that can move relative to an indentation-based heading.
+fn region_kind(
     owner: SyntaxKind,
     item: &SyntaxNode,
     verbatim: &VerbatimRanges,
@@ -554,13 +556,13 @@ fn declaration_kind(
         (MODULE_DECL | INTERFACE_DECL, PORT_DECL) => (!crate::rules::skipped(item)).then_some(kind),
         (PORT_LIST, PORT)
         | (PARAM_PORT_LIST, PARAM_DECL)
-        | (MODULE_DECL | INTERFACE_DECL, VAR_DECL | PARAM_DECL) => {
-            let declaration = item
+        | (MODULE_DECL | INTERFACE_DECL, VAR_DECL | PARAM_DECL | CONTINUOUS_ASSIGN) => {
+            let token = item
                 .children_with_tokens()
                 .find(|it| !it.kind().is_trivia() && it.kind() != ATTRIBUTES)
                 .as_ref()
                 .and_then(element_token)?;
-            (!verbatim.contains(offset(&declaration).start)).then_some(kind)
+            (!verbatim.contains(offset(&token).start)).then_some(kind)
         }
         _ => None,
     }

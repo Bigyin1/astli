@@ -24,14 +24,15 @@ which PULP follows too.
   kind, a branch boundary, the end of the enclosing construct, or a blank
   line before an item without a heading also ends a marked region.
   A standalone `//` preserves an existing fold when the next nonblank
-  sibling is already deeper. In a header list, every port must state
+  sibling is already deeper, including a body fold with both declarations
+  and continuous `assign` statements. In a header list, every port must state
   its direction (`input`, `output`, `inout`, or `ref`), and every parameter
   must state `parameter` or `localparam`. Use a marked
   heading for lists with omitted directions or keywords. An existing fold
   ends at the first nonblank line at or left of the heading, at a sibling or
   the boundary of the enclosing construct. Tabs in the input use
   eight-column tab stops. An ordinary heading whose fold would include a
-  sibling statement, macro call, or skipped item uses the usual layout.
+  procedural block, macro call, or skipped item uses the usual layout.
   An empty line starts a new alignment table, and a heading alone lets the
   table continue.
 - **Branching directives sit at column 0**, nested or not: `` `ifdef ``,

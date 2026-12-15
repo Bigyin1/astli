@@ -45,7 +45,7 @@ module empty (
 );
 endmodule
 
-// An ordinary region can only group declarations.
+// An ordinary region can group declarations and continuous assignments.
 module mixed_items (output logic ready_o);
   // State and update
     logic ready;
