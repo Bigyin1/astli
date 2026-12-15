@@ -11,7 +11,7 @@ module m;
       x = 2;
     end else x = 3;
     if (c) y        = 1;
-    else y = 2;
+    else y          = 2;
     if (request_valid_from_core_q &&
         grant_from_the_arbiter_q &&
         !flush_q) x = result_of_the_alu_stage_q;

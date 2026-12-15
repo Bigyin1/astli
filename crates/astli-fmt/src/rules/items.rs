@@ -371,7 +371,7 @@ fn assignment_operator(stmt: &SyntaxNode) -> Option<SyntaxKind> {
     significant_children(&assignment).get(1).map(|it| it.kind())
 }
 
-/// A separate series of assignment tables for each arm of neighboring ifs.
+/// Assignment tables shared by compatible arms of neighboring ifs.
 #[derive(Default)]
 struct IfTables {
     count: usize,
@@ -388,19 +388,39 @@ impl IfTables {
             }
             _ => [None; 2],
         };
+        if let [Some(then), Some(otherwise)] = rows
+            && then == otherwise
+        {
+            let previous = self
+                .arms
+                .iter()
+                .flatten()
+                .copied()
+                .find(|&(rows, _)| rows == then);
+            let group = self.group(then, previous);
+            self.arms = [Some(group); 2];
+            return [Some(group.1); 2];
+        }
         std::array::from_fn(|arm| {
-            let table = self.arms[arm];
-            let group = rows[arm].map(|rows| match table {
-                Some((previous, group)) if previous == rows => (rows, group),
-                _ => {
-                    let group = self.count;
-                    self.count += 1;
-                    (rows, group)
-                }
-            });
+            let group = rows[arm].map(|rows| self.group(rows, self.arms[arm]));
             self.arms[arm] = group;
             group.map(|(_, group)| group)
         })
+    }
+
+    fn group(
+        &mut self,
+        rows: AssignmentRows,
+        previous: Option<(AssignmentRows, usize)>,
+    ) -> (AssignmentRows, usize) {
+        match previous {
+            Some((before, group)) if before == rows => (rows, group),
+            _ => {
+                let group = self.count;
+                self.count += 1;
+                (rows, group)
+            }
+        }
     }
 }
 
@@ -409,6 +429,10 @@ impl IfTables {
 struct AssignmentRows {
     operator: SyntaxKind,
     indented: bool,
+}
+
+pub(super) fn compatible_arms(then: &SyntaxNode, otherwise: &SyntaxNode) -> bool {
+    assignment_rows(then).is_some_and(|rows| assignment_rows(otherwise) == Some(rows))
 }
 
 fn assignment_rows(body: &SyntaxNode) -> Option<AssignmentRows> {

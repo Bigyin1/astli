@@ -61,8 +61,8 @@ which PULP follows too.
   `force`s, or of statements with one operator. The corpus aligns 64% of
   `<=` runs but 23% of `assign` runs; we align both, as we do declarations.
 - **An `if` or `else` keeps a line break before a single statement** when
-  written that way. Assignments in neighboring `if` statements align on
-  their operator, with separate columns for the `if` and `else` arms.
+  written that way. Assignments align on their operator across neighboring
+  `if` statements and between compatible `if` and `else` arms.
   Within a run at one indentation level, `=` and `<=` share a column.
   Compound operators align by kind. This applies to statements on the
   same line as the condition too. `max-pad` and `width` apply.

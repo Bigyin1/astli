@@ -1,15 +1,15 @@
-// Adjacent ifs align their if and else assignments in separate columns.
+// Assignments align across compatible arms and adjacent ifs.
 module conditional_registers;
   always_ff @(posedge clk_i) begin
     if (load_a_i)
       a_q             <= a_d;
     else
-      a_q         <= 0;
+      a_q             <= 0;
     if (load_b_i) begin
       long_register_q <= b_d;
       b_q             <= c_d;
     end else begin
-      clear_bus_q <= 0;
+      clear_bus_q     <= 0;
     end
 
     if (load_c_i)
@@ -37,18 +37,27 @@ module conditional_registers;
   end
 
   always_comb begin
-    if (use_a_i) x     = b_d;
+    if (use_a_i) x      = b_d;
     else fallback       = 0;
-    if (use_b_i) wider = b_d;
+    if (use_b_i) wider  = b_d;
     else fallback_value = 0;
 
     if (use_a_i)
-      x = a_d;
+      x         = a_d;
     else
       y         = 0;
     if (use_b_i)
       q += b_d;
     else
       default_y <= 0;
+  end
+
+  always_ff @(posedge clk_i) begin
+    if (load_b_i) begin
+      long_register_q <= b_d;
+      b_q             <= c_d;
+    end else begin
+      clear_bus_q     <= 0;
+    end
   end
 endmodule

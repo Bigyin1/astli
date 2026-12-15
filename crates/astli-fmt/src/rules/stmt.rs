@@ -3,6 +3,7 @@
 use astli_syntax::{SyntaxElement, SyntaxKind::*, SyntaxNode, first_significant, last_significant};
 use rowan::NodeOrToken;
 
+use super::items::compatible_arms;
 use super::list::aligned_or_indented;
 use super::{Writer, separation, significant_children};
 use crate::doc::Doc;
@@ -107,6 +108,13 @@ impl Writer<'_> {
             _ => return self.verbatim(stmt),
         };
 
+        let local_table =
+            tables.is_none() && otherwise.is_some_and(|(_, branch)| compatible_arms(then, branch));
+        let tables = if local_table {
+            Some([Some(0); 2])
+        } else {
+            tables
+        };
         let header = Doc::concat([self.spaced(keywords), Doc::Space, self.node(condition)]);
         let heading_table = tables.map(|_| None);
         let header = table_rows(header, heading_table);
@@ -124,7 +132,8 @@ impl Writer<'_> {
                 _ => self.if_body(branch, tables.map(|[_, otherwise]| otherwise)),
             });
         }
-        Doc::concat(docs)
+        let doc = Doc::concat(docs);
+        if local_table { Doc::table(doc) } else { doc }
     }
 
     /// An if branch keeps a line break before its single statement.
