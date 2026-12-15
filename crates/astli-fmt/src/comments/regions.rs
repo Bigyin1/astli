@@ -555,6 +555,17 @@ fn region_kind(
         // A non-ANSI declaration moves as one verbatim item. Its
         // region boundaries both fall outside that item.
         (MODULE_DECL | INTERFACE_DECL, PORT_DECL) => (!crate::rules::skipped(item)).then_some(kind),
+        (MODULE_DECL | INTERFACE_DECL, VERBATIM) if crate::rules::macro_declarator(item) => {
+            Some(kind)
+        }
+        (MODULE_DECL | INTERFACE_DECL, MACRO_CALL)
+            if item
+                .next_sibling()
+                .as_ref()
+                .is_some_and(crate::rules::macro_declarator) =>
+        {
+            Some(kind)
+        }
         // The parser reads the optional `;` after a macro as a separate statement.
         (MODULE_DECL | INTERFACE_DECL, EXPR_STMT)
             if crate::rules::is_empty_stmt(item)

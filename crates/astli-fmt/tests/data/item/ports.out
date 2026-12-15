@@ -37,6 +37,6 @@ module o (
   input a;
   output b;
   input c;
-  bus    x;
-  bus.mp y;
+  bus    x ;
+  bus.mp y ;
 endmodule

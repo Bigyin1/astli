@@ -16,9 +16,9 @@ module m #(
   string base_path = $sformatf("%s.%s", "tb.dut.u_aes_core.u_aes_control", // the control module
                                "gen_fsm[0].gen_fsm_p.u_aes_control_fsm_i.u_aes_control_fsm"); // the FSM instance
 
-  logic             a; // short
+  logic             a   ; // short
   logic [WIDTH-1:0] a_much_longer_name_than_the_others_have_here = '0; // and a comment that cannot line up
-  logic             bb; // short too
-  logic [3:0]       dd; // and this one
-  logic [7:0]       ccc; // a comment long enough that lining it up would take its line past the width
+  logic             bb  ; // short too
+  logic [      3:0] dd  ; // and this one
+  logic [      7:0] ccc ; // a comment long enough that lining it up would take its line past the width
 endmodule

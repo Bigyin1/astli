@@ -3,7 +3,7 @@
 
 use astli_syntax::{
     SyntaxElement, SyntaxKind, SyntaxKind::*, SyntaxNode, SyntaxToken, first_significant,
-    significant_child_tokens,
+    last_significant, significant_child_tokens,
 };
 use rowan::NodeOrToken;
 
@@ -239,6 +239,15 @@ impl Writer<'_> {
                 {
                     self.node(item)
                 }
+                NodeOrToken::Node(item) if macro_declarator(item) => {
+                    Doc::concat([Doc::Space, self.node(item)])
+                }
+                NodeOrToken::Node(item)
+                    if item.kind() == MACRO_CALL
+                        && item.next_sibling().as_ref().is_some_and(macro_declarator) =>
+                {
+                    self.item(item, line, |this, node| this.verbatim(node))
+                }
                 NodeOrToken::Node(item) => self.item(item, line, Self::layout),
                 NodeOrToken::Token(comma) if comma.kind() == COMMA && at == 0 => {
                     Doc::concat([line.clone(), self.token(comma), Doc::Space])
@@ -259,7 +268,15 @@ impl Writer<'_> {
                 _ => run_of(element),
             };
             let joins = run.as_ref().is_some_and(|(run, _)| {
-                of == Some(*run) || matches!(element.kind(), COMMA | SEMICOLON)
+                of == Some(*run)
+                    || matches!(element.kind(), COMMA | SEMICOLON)
+                    || (*run == Run::Of(VAR_DECL)
+                        && (element.kind() == MACRO_CALL
+                            || element.as_node().is_some_and(|node| {
+                                macro_declarator(node)
+                                    || (is_empty_stmt(node)
+                                        && prev.is_some_and(|it| it.kind() == MACRO_CALL))
+                            })))
             });
             if !joins {
                 if let Some((_, rows)) = run.take() {
@@ -322,6 +339,19 @@ impl Writer<'_> {
         let doc = Doc::concat(rows);
         Doc::table_groups(doc, groups.count)
     }
+}
+
+/// The parser can read a macro type and the rest of its declaration as
+/// two siblings. Keep the opaque suffix on the same line as the call.
+pub(crate) fn macro_declarator(node: &SyntaxNode) -> bool {
+    node.kind() == VERBATIM
+        && node
+            .prev_sibling()
+            .is_some_and(|prev| prev.kind() == MACRO_CALL)
+        && last_significant(node).is_some_and(|token| token.kind() == SEMICOLON)
+        && !node.text().contains_char('\n')
+        && first_significant(node)
+            .is_some_and(|token| matches!(token.kind(), IDENT | ESCAPED_IDENT | L_BRACK))
 }
 
 /// What a run of items that line up is made of.

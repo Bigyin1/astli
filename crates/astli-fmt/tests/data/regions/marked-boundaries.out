@@ -4,11 +4,11 @@ interface bus_if #(
     parameter int DataWidth = 32,
 
   // > Options
-    parameter bit Enabled = 1'b1
+    parameter bit Enabled   = 1'b1
 );
   // > Controls
-    logic valid;
-    logic ready;
+    logic valid ;
+    logic ready ;
   localparam int ByteCount = DataWidth / 8;
 `ifdef CONFIG
   // > Configured
@@ -23,17 +23,17 @@ interface bus_if #(
 
   // Status
     logic busy;
-  logic   done;
+  logic done;
 
   // A flat explanation.
-  logic flag; // > Inline
+  logic flag          ; // > Inline
   // >
-  logic empty_marker;
+  logic empty_marker  ;
   // >Missing space
-  logic missing_space;
+  logic missing_space ;
   // > Empty section
   // > Last declaration
-    int count;
+    int   count;
 endinterface
 
 // An explicit heading does not group procedural statements or connections.

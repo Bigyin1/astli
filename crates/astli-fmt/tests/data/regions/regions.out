@@ -4,24 +4,24 @@ module aplic #(
     parameter int IRQ_WIDTH = 32
 ) (
   // Bus
-    input    logic        clk,
+    input logic clk,
     // AXI
       input  logic        valid,
       output logic [31:0] data,
-    input    logic        ready
+    input logic ready
 );
-  logic            outside;
+  logic outside;
   // APLIC connections
     // Interrupt sources
-      logic [31:0] irq_pending;
-      logic [31:0] irq_enable;
+      logic [31:0] irq_pending ;
+      logic [31:0] irq_enable  ;
 
     // AXI interface
-      logic        axi_valid;
-      logic        axi_ready;
-      logic [31:0] axi_data;
-    logic          last;
-  logic            after_region;
+      logic        axi_valid ;
+      logic        axi_ready ;
+      logic [31:0] axi_data  ;
+    logic last;
+  logic after_region;
 
   // Last item
     logic tail;

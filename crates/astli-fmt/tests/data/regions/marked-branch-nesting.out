@@ -7,7 +7,7 @@ module irq_capture (
         input logic rise_i,
         input logic fall_i,
     // > Clocks
-      input   logic async_clk_i,
+      input logic async_clk_i,
 `elsif SYNC_IRQ
   // > Synchronous inputs
     // > Interrupt bus

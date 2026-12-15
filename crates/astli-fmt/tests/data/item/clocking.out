@@ -2,8 +2,8 @@
 interface bus_if (
   input logic clk
 );
-  logic       valid, ready;
-  logic [7:0] data;
+  logic       valid, ready ;
+  logic [7:0] data         ;
   default clocking @(posedge clk_i);
   endclocking
   clocking cb @(posedge clk);

@@ -21,8 +21,8 @@
 //!   input  logic       clk,
 //!   output logic [7:0] q
 //! );
-//!   logic [7:0] count; // counter
-//!   wire        enable;
+//!   logic [7:0] count  ; // counter
+//!   wire        enable ;
 //!   assign q = count;
 //! endmodule
 //! ",
@@ -30,9 +30,9 @@
 //! ```
 //!
 //! [`Options`] sets the width, the indentation, how far a column may pad
-//! to line up, and whether comment regions add indentation. By default the
+//! to line up. By default the
 //! formatter uses 100 columns, two spaces per level and 12 spaces of
-//! padding. Comment region indentation is opt-in. The rules are in
+//! padding. Comment regions add one indentation level. The rules are in
 //! [`docs/formatter.md`](https://github.com/fischeti/astli/blob/main/docs/formatter.md).
 //!
 //! # One file, as written
@@ -312,11 +312,11 @@ mod tests {
         );
         assert_eq!(
             pad(5),
-            "module m;\n  logic a;\n  logic [31:0] b;\n  logic [3:0]  c;\nendmodule\n"
+            "module m;\n  logic a;\n  logic [31:0] b ;\n  logic [ 3:0] c ;\nendmodule\n"
         );
         assert_eq!(
             pad(usize::MAX),
-            "module m;\n  logic        a;\n  logic [31:0] b;\n  logic [3:0]  c;\nendmodule\n"
+            "module m;\n  logic        a ;\n  logic [31:0] b ;\n  logic [ 3:0] c ;\nendmodule\n"
         );
     }
 }

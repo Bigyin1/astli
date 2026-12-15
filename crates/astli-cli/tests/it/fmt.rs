@@ -161,7 +161,7 @@ endmodule
 ";
     let regions = "\
 module m;
-    logic           q;
+    logic q;
     // Signals
         logic [7:0] data;
 

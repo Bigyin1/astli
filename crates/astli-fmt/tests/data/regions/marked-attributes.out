@@ -12,10 +12,10 @@ module attributed_ports (
   // > State
     // > Synchronizers
       // > Stages
-        (* ASYNC_REG = "TRUE" *) logic [1:0] sync_q;
-        (* keep = "true" *) logic            synced;
+        (* ASYNC_REG = "TRUE" *) logic [1:0] sync_q ;
+        (* keep = "true" *) logic            synced ;
   // > Debug
-    (* mark_debug = "true" *) logic          valid;
+    (* mark_debug = "true" *) logic valid;
     logic ready;
 endmodule
 

@@ -89,7 +89,7 @@ module nested_tables (
       // > W
         bus_if.host w_s,
     // > APB
-      bus_if.host   apb_s,
+      bus_if.host apb_s,
 
   output logic irq_o
 );

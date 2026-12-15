@@ -67,6 +67,8 @@ pub(crate) enum Doc {
     /// The end of a cell in the given column of the innermost enclosing
     /// table. Outside one, it is nothing.
     Cell(usize),
+    /// A declaration or connection cell with a specific alignment rule.
+    Mark(Column),
     /// A comment that ends its line, which no group measures: it may pass
     /// the width, since breaking the code before it would not shorten it.
     /// It starts the last column of the innermost enclosing table.
@@ -315,6 +317,9 @@ struct Printer {
     indent: usize,
     /// The extra indentation inside all open comment regions.
     region_indent: usize,
+    /// Heading IDs from the outermost to the current region.
+    regions: Vec<usize>,
+    headings: usize,
     /// The empty lines that have split alignment tables so far.
     block: usize,
     /// The tables entered so far.
@@ -344,6 +349,8 @@ impl Printer {
             line: 0,
             indent: 0,
             region_indent: 0,
+            regions: Vec::new(),
+            headings: 0,
             block: 0,
             tables: 0,
             anchor: None,
@@ -445,6 +452,7 @@ impl Printer {
                         ..command.inner(doc)
                     });
                 }
+                Doc::Mark(index) => self.cell(command.table, *index),
                 Doc::Cell(index) => self.cell(command.table, Column::At(*index)),
                 Doc::Trailing(doc) => {
                     self.cell(command.table, Column::Comment);
@@ -456,10 +464,14 @@ impl Printer {
                 Doc::StartRegion(text) => {
                     self.lines(1, command.line_indent(self.region_indent), anchor);
                     self.text(text);
+                    self.headings += 1;
+                    self.regions.push(self.headings);
                     self.region_indent += self.layout.indent;
                     self.lines(1, command.line_indent(self.region_indent), anchor);
                 }
                 Doc::EndRegions(count) => {
+                    self.regions
+                        .truncate(self.regions.len().saturating_sub(*count));
                     self.region_indent -= count * self.layout.indent;
                     self.lines(1, command.line_indent(self.region_indent), command.anchor);
                 }
@@ -605,7 +617,7 @@ impl Printer {
                     }
                     continue;
                 }
-                Doc::SoftLine | Doc::Cell(_) | Doc::Trailing(_) => continue,
+                Doc::SoftLine | Doc::Cell(_) | Doc::Mark(_) | Doc::Trailing(_) => continue,
                 Doc::HardLine | Doc::BlankLine | Doc::StartRegion(_) | Doc::EndRegions(_) => {
                     return mode == Mode::Break || first_line;
                 }
@@ -666,6 +678,8 @@ impl Printer {
             strict,
             index,
             block: self.block,
+            region: self.regions.last().copied().unwrap_or_default(),
+            parent: self.regions.iter().rev().nth(1).copied(),
             line: self.line,
             offset: self.out.len() - space,
             column: self.column - space,
@@ -754,6 +768,8 @@ impl Printer {
                         strict,
                         index,
                         block: self.block,
+                        region: self.regions.last().copied().unwrap_or_default(),
+                        parent: self.regions.iter().rev().nth(1).copied(),
                         line: self.line,
                         offset: self.out.len(),
                         column: indent,

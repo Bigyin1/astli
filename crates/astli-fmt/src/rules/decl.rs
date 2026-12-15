@@ -7,6 +7,7 @@ use rowan::NodeOrToken;
 use super::list::is_arg_list;
 use super::preproc::is_preproc;
 use super::{Writer, separation, significant_children};
+use crate::align::Column;
 use crate::doc::Doc;
 
 impl Writer<'_> {
@@ -169,11 +170,29 @@ impl Writer<'_> {
             return self.verbatim(decl);
         };
         let (head, names) = children.split_at(names);
+        let rest = match names.split_last() {
+            Some((semi, vars))
+                if aligned
+                    && decl.kind() == VAR_DECL
+                    && semi.kind() == SEMICOLON
+                    && vars
+                        .iter()
+                        .filter_map(SyntaxElement::as_node)
+                        .all(|var| !var.children_with_tokens().any(|it| it.kind() == EQ)) =>
+            {
+                Doc::concat([
+                    self.spaced(vars),
+                    Doc::Mark(Column::Semicolon),
+                    self.element(semi),
+                ])
+            }
+            _ => self.spaced(names),
+        };
         Doc::concat([
             self.spaced(head),
             if aligned { Doc::Cell(0) } else { Doc::nil() },
             Doc::Space,
-            self.spaced(names),
+            rest,
         ])
     }
 
@@ -344,7 +363,7 @@ impl Writer<'_> {
             let qualifiers = self.spaced(&children[..qualifiers]);
             return Doc::concat([
                 qualifiers,
-                Doc::Cell(0),
+                Doc::Mark(Column::Direction),
                 space(),
                 Doc::Cell(1),
                 space(),
@@ -375,7 +394,7 @@ impl Writer<'_> {
         });
         Doc::concat([
             self.spaced(qualifiers),
-            Doc::Cell(0),
+            Doc::Mark(Column::Direction),
             after_cell(qualifiers.is_empty(), rest),
         ])
     }
@@ -394,6 +413,10 @@ impl Writer<'_> {
         }
         let mut docs = Vec::new();
         let mut prev: Option<&SyntaxElement> = None;
+        let packed = type_ref
+            .parent()
+            .is_some_and(|it| matches!(it.kind(), VAR_DECL | PORT));
+        let mut dimension = 0;
         for (at, child) in children.iter().enumerate() {
             // A dimension before a `.` selects an element of an interface
             // port array, `bus[0].id_t`, and sits against the port's name.
@@ -411,10 +434,52 @@ impl Writer<'_> {
                 true => Doc::nil(),
                 false => separation(prev, child),
             });
-            docs.push(self.element(child));
+            if packed
+                && !select
+                && let NodeOrToken::Node(node) = child
+                && node.kind() == DIMENSION
+            {
+                docs.push(
+                    self.with_comments(node, |this, node| this.packed_range(node, dimension)),
+                );
+                dimension += 1;
+            } else {
+                docs.push(self.element(child));
+            }
             prev = Some(child);
         }
         Doc::concat(docs)
+    }
+
+    fn packed_range(&mut self, node: &SyntaxNode, index: usize) -> Doc {
+        let children = significant_children(node);
+        let [open, left, colon, right, close] = &children[..] else {
+            return self.dimension(node);
+        };
+        if open.kind() != L_BRACK
+            || colon.kind() != COLON
+            || close.kind() != R_BRACK
+            || left.as_node().is_none()
+            || right.as_node().is_none()
+            || node
+                .descendants_with_tokens()
+                .any(|it| matches!(it.kind(), LINE_COMMENT | BLOCK_COMMENT | VERBATIM))
+        {
+            return self.dimension(node);
+        }
+        let mark = |n| Doc::Mark(Column::Packed(3 * index + n));
+        self.tightly(|this| {
+            Doc::concat([
+                this.element(open),
+                mark(0),
+                this.element(left),
+                this.element(colon),
+                mark(1),
+                this.element(right),
+                mark(2),
+                this.element(close),
+            ])
+        })
     }
 
     /// A name, its unpacked dimensions against it, and its initial value,

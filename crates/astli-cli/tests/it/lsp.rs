@@ -281,7 +281,7 @@ fn the_packages_fmt_lays_out_what_the_server_formats() {
                 "            // > Handshake\n",
                 "                logic valid;\n",
                 "        // > Responses\n",
-                "            logic     ready;\n",
+                "            logic ready;\n",
             ),
         },
     ]);
