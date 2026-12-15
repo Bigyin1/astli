@@ -3,6 +3,7 @@
 use astli_syntax::{SyntaxKind, SyntaxKind::*, SyntaxNode, SyntaxToken};
 use rowan::NodeOrToken;
 
+use super::stmt::starts_on_new_line;
 use super::{Writer, significant_children};
 use crate::doc::Doc;
 
@@ -318,60 +319,66 @@ impl Writer<'_> {
         }
     }
 
-    /// Operands and the operators between them, a space on either side of
-    /// each. A chain of one operator is one group, which breaks after every
-    /// operator or none, its operands aligned under the first; an operand
-    /// with another operator is a group of its own. Inside `[…]`, nothing
-    /// breaks and no space is written unless the tokens would run together.
+    /// Keep the user's rows and let each row break further if needed.
+    /// Only operators at the ends of lines take part in the column.
     pub(super) fn bin_expr(&mut self, expr: &SyntaxNode) -> Doc {
         let Some(op) = operator(expr) else {
             return self.verbatim(expr);
         };
-        let mut docs = Vec::new();
-        self.chain(expr, op, &mut docs);
-        Doc::group(Doc::align(Doc::concat(docs)))
+        let mut chain = Chain::default();
+        self.chain(expr, op, &mut chain);
+        chain.finish()
     }
 
-    /// The operands of `expr` and those of its operands with the operator
-    /// `op` too, in order, with the operators between them.
+    /// Gather a chain of related operators without crossing parentheses.
     ///
     /// A loop down the left operands, not recursion: `a | b | c` is
     /// `(a | b) | c`, a level per operator, and generated code chains
     /// hundreds of operands.
-    fn chain(&mut self, expr: &SyntaxNode, op: SyntaxKind, docs: &mut Vec<Doc>) {
+    fn chain(&mut self, expr: &SyntaxNode, op: SyntaxKind, chain: &mut Chain) {
         let mut links = vec![expr.clone()];
         loop {
             let (lhs, _, _) = link(&links[links.len() - 1]);
             if lhs.kind() == BIN_EXPR && operator(&lhs) == Some(op) {
-                docs.push(self.comments.leading(&lhs));
+                chain.row.push(self.comments.leading(&lhs));
                 links.push(lhs);
             } else {
-                docs.push(self.node(&lhs));
+                chain.row.push(self.node(&lhs));
                 break;
             }
         }
+        chain.align |= !self.tight && links.len() > 1;
         for (at, expr) in links.iter().enumerate().rev() {
             let (_, token, rhs) = link(expr);
-            let spaced = !self.tight || rhs.kind() == UNARY_EXPR;
-            let (before, after) = match spaced {
-                false => (Doc::nil(), Doc::nil()),
-                true => (Doc::Space, Doc::Line),
-            };
-            docs.extend([before, self.token(&token), after]);
-            self.operand(&rhs, op, docs);
+            if self.tight {
+                if rhs.kind() == UNARY_EXPR {
+                    chain
+                        .row
+                        .extend([Doc::Space, self.token(&token), Doc::Space]);
+                } else {
+                    chain.row.push(self.token(&token));
+                }
+            } else {
+                chain.operator(
+                    self.token(&token),
+                    break_before(&token),
+                    starts_on_new_line(&rhs),
+                );
+            }
+            self.operand(&rhs, op, chain);
             if at > 0 {
-                docs.push(self.comments.trailing(expr));
+                chain.row.push(self.comments.trailing(expr));
             }
         }
     }
 
-    fn operand(&mut self, operand: &SyntaxNode, op: SyntaxKind, docs: &mut Vec<Doc>) {
+    fn operand(&mut self, operand: &SyntaxNode, op: SyntaxKind, chain: &mut Chain) {
         if operand.kind() == BIN_EXPR && operator(operand) == Some(op) {
-            docs.push(self.comments.leading(operand));
-            self.chain(operand, op, docs);
-            docs.push(self.comments.trailing(operand));
+            chain.row.push(self.comments.leading(operand));
+            self.chain(operand, op, chain);
+            chain.row.push(self.comments.trailing(operand));
         } else {
-            docs.push(self.node(operand));
+            chain.row.push(self.node(operand));
         }
     }
 
@@ -393,13 +400,21 @@ impl Writer<'_> {
                         && astli_syntax::first_significant(&arg)
                             .is_some_and(|token| token.kind() == DOT)
                 });
-                let mut docs: Vec<_> = children.iter().map(|it| self.element(it)).collect();
-                if connection {
-                    docs.insert(
-                        docs.len() - 1,
-                        Doc::Mark(crate::align::Column::ClosingParen),
-                    );
+                let mut docs = vec![self.element(open)];
+                if let [NodeOrToken::Node(value)] = inner {
+                    let doc = self.node(value);
+                    docs.push(if !self.tight && starts_on_new_line(value) {
+                        Doc::indent(Doc::indent(Doc::concat([Doc::ExprLine, doc])))
+                    } else {
+                        doc
+                    });
                 }
+                if !self.tight && !inner.is_empty() && close.as_token().is_some_and(break_before) {
+                    docs.push(Doc::ExprLine);
+                } else if connection {
+                    docs.push(Doc::Mark(crate::align::Column::ClosingParen));
+                }
+                docs.push(self.element(close));
                 Doc::concat(docs)
             }
             // Delays, or the signals an event list names.
@@ -420,15 +435,72 @@ impl Writer<'_> {
     }
 }
 
-/// The operator of a binary expression with nothing but its operands and
-/// the operator between them.
+fn break_before(token: &SyntaxToken) -> bool {
+    token
+        .prev_token()
+        .is_some_and(|it| it.kind() == WHITESPACE && it.text().contains('\n'))
+}
+
+#[derive(Default)]
+struct Chain {
+    rows: Vec<Doc>,
+    row: Vec<Doc>,
+    align: bool,
+}
+
+impl Chain {
+    fn operator(&mut self, token: Doc, before: bool, after: bool) {
+        if before {
+            self.new_line();
+        } else {
+            if self.align {
+                self.row.push(if after {
+                    Doc::Cell(0)
+                } else {
+                    Doc::BreakCell(0)
+                });
+            }
+            self.row.push(Doc::Space);
+        }
+        self.row.push(token);
+        if after {
+            self.new_line();
+        } else {
+            self.row.push(if before { Doc::Space } else { Doc::Line });
+        }
+    }
+
+    fn new_line(&mut self) {
+        self.rows
+            .push(Doc::group(Doc::Concat(std::mem::take(&mut self.row))));
+        self.rows.push(Doc::ExprLine);
+    }
+
+    fn finish(mut self) -> Doc {
+        let last = Doc::group(Doc::Concat(self.row));
+        let doc = if self.rows.is_empty() {
+            last
+        } else {
+            self.rows.push(last);
+            Doc::Concat(self.rows)
+        };
+        Doc::align(if self.align { Doc::table(doc) } else { doc })
+    }
+}
+
+/// The operator family used for layout. Additive and multiplicative
+/// chains can mix operators of the same precedence.
 fn operator(expr: &SyntaxNode) -> Option<SyntaxKind> {
     match &significant_children(expr)[..] {
         [
             NodeOrToken::Node(_),
             NodeOrToken::Token(op),
             NodeOrToken::Node(_),
-        ] => Some(op.kind()),
+        ] => Some(match op.kind() {
+            MINUS => PLUS,
+            SLASH | PERCENT => STAR,
+            kind => kind,
+        }),
         _ => None,
     }
 }

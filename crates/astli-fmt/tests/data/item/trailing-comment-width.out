@@ -10,7 +10,7 @@ module m #(
 ) ();
   localparam W_B = (COUNT_B > 1) ? $clog2(COUNT_B) : 1; // width of an index into the second dimension of the table
   assign a = b; // width of an index into the second dimension of the table, which is a longer comment
-  assign result_of_the_long_computation = first_operand_of_it +
+  assign result_of_the_long_computation = first_operand_of_it  +
                                           second_operand_of_it +
                                           the_third_one; // sum
   string base_path = $sformatf("%s.%s", "tb.dut.u_aes_core.u_aes_control", // the control module

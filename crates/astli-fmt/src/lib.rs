@@ -329,6 +329,44 @@ endmodule
     }
 
     #[test]
+    fn binary_breaks_survive_zero_padding_and_crlf() {
+        let source = "module m;\r\nassign y=a |\r\nbddd |\r\nc;\r\nendmodule\r\n";
+        let layout = |max_pad| {
+            format_with(
+                source,
+                Options {
+                    max_pad,
+                    ..Options::default()
+                },
+            )
+        };
+        assert!(layout(3).contains("a    |\r\n             bddd |\r\n             c;"));
+        for pad in [0, 2] {
+            assert!(layout(pad).contains("a |\r\n             bddd |\r\n             c;"));
+        }
+    }
+
+    #[test]
+    fn wrapped_expressions_stay_separate_in_calls_and_concatenations() {
+        let source = "module m;
+assign y=f(a,first_value | longer_value | c);
+assign z={a,first_value | longer_value | c};
+endmodule";
+        for width in [24, 32, 44] {
+            let result = format_with(
+                source,
+                Options {
+                    width,
+                    ..Options::default()
+                },
+            );
+            assert!(result.lines().all(|line| line.len() <= width), "{result}");
+            assert_eq!(result.matches("first_value  |\n").count(), 2);
+            assert_eq!(result.matches("longer_value |\n").count(), 2);
+        }
+    }
+
+    #[test]
     fn inline_if_chains_budget_the_header_and_operator_separately() {
         let source = "module m; always_comb begin
 if (a) x=some_long_value;

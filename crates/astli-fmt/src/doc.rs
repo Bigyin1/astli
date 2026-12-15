@@ -35,6 +35,9 @@ pub(crate) enum Doc {
     SoftLine,
     /// A line break, which no enclosing group can be flat around.
     HardLine,
+    /// A preserved expression break. A fill must not pack the first line
+    /// of this expression after the previous argument on a second pass.
+    ExprLine,
     /// A line break with one empty line after it. Two never make two empty
     /// lines: they merge like any other separation.
     BlankLine,
@@ -68,6 +71,8 @@ pub(crate) enum Doc {
     /// The end of a cell in the given column of the innermost enclosing
     /// table. Outside one, it is nothing.
     Cell(usize),
+    /// A cell only when the group's optional line breaks are taken.
+    BreakCell(usize),
     /// A declaration or connection cell with a specific alignment rule.
     Mark(Column),
     /// A comment that ends its line, which no group measures: it may pass
@@ -391,7 +396,7 @@ impl Printer {
                 Doc::Space => self.space(),
                 Doc::Line if mode == Mode::Flat => self.space(),
                 Doc::SoftLine if mode == Mode::Flat => {}
-                Doc::Line | Doc::SoftLine | Doc::HardLine => {
+                Doc::Line | Doc::SoftLine | Doc::HardLine | Doc::ExprLine => {
                     self.lines(1, command.line_indent(self.region_indent), anchor)
                 }
                 Doc::BlankLine => self.lines(2, command.line_indent(self.region_indent), anchor),
@@ -479,6 +484,11 @@ impl Printer {
                 }
                 Doc::Mark(index) => self.cell(command.table, *index),
                 Doc::Cell(index) => self.cell(command.table, Column::At(*index)),
+                Doc::BreakCell(index) => {
+                    if mode == Mode::Break {
+                        self.cell(command.table, Column::At(*index));
+                    }
+                }
                 Doc::Trailing(doc) => {
                     self.cell(command.table, Column::Comment);
                     // What it passes the width by does not cramp a trial.
@@ -642,7 +652,12 @@ impl Printer {
                     }
                     continue;
                 }
-                Doc::SoftLine | Doc::Cell(_) | Doc::Mark(_) | Doc::Trailing(_) => continue,
+                Doc::SoftLine
+                | Doc::Cell(_)
+                | Doc::BreakCell(_)
+                | Doc::Mark(_)
+                | Doc::Trailing(_) => continue,
+                Doc::ExprLine => return mode == Mode::Break,
                 Doc::HardLine | Doc::BlankLine | Doc::StartRegion(_) | Doc::EndRegions(_) => {
                     return mode == Mode::Break || first_line;
                 }

@@ -47,12 +47,13 @@ module priorities;
 
     if (flag) a = 1;
     else if (really_long_input_data_ready &&
-             !request_blocked &&
+             !request_blocked             &&
              !transaction_has_completed_this_cycle) a = 2;
     else if (busy) b = 3;
     else           c = 4;
 
-    if ((awvalid & awready) | (force_i & wvalid & wready)) begin
+    if ((awvalid & awready) |
+        (force_i & wvalid & wready)) begin
       if (a)      v      = 1; // first
       else if (b) long_v = 2; // second
       else        z      = 0;

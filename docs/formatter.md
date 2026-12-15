@@ -231,8 +231,9 @@ We take the second, and the first only where the second cannot fit.
 
 - **A continued line aligns with what it continues**: under the first operand
   after the innermost open `(`, `{` or `'{`, or, with none open, under the
-  start of the expression (after `assign x = `, or `if (`). The closer stays
-  on the last line.
+  start of the expression (after `assign x = `, or `if (`). An expression
+  keeps a line break just inside either parenthesis, including a closing
+  `)` on its own line.
 - **Too far right, the group indents instead.** If a line of the aligned
   layout would pass the width, or be aligned past half of it, that group
   breaks after its opener, indents by four and puts its closer on a line of
@@ -246,11 +247,26 @@ We take the second, and the first only where the second cannot fit.
   if it was written with one, `.data_t(nib_t [N-1:0])`, as a declaration's
   type has it. It parses as a part-select, which takes none, and only the
   name's declaration, which the formatter does not read, says it is a type.
-- **Breaks go after an operator or a comma**, never before. The corpus puts
-  `&&` at the end of a line 2830 times and at the start 140.
-- **A chain of one operator is one group** (`a && b && c` breaks at every
-  `&&`). An operand that binds tighter is a group of its own, and breaks only
-  if it does not fit alone.
+- **Binary expressions keep explicit line breaks** before and after
+  operators. New breaks go after the operator. Each row keeps its operands
+  together when they fit. If a row is too long, it breaks at each operator
+  in the chain. Nested expressions and tighter-binding operands form
+  separate groups.
+- **Trailing binary operators align** within a chain when `max-pad` and
+  `width` allow. This includes mixed `+` and `-`, or `*`, `/` and `%`.
+  Setting `max-pad = 0` keeps the breaks without the extra spaces.
+
+  ```systemverilog
+  if (a    |
+      bddd |
+      c
+  ) begin
+    result = base       +
+             adjustment -
+             bias;
+  end
+  ```
+
 - **A broken list is packed**: arguments and the elements of a
   concatenation, as many on a line as fit, as the guide's examples do. An
   item that does not fit on a line of its own starts one and breaks inside.

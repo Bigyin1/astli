@@ -237,6 +237,23 @@ else if (core_req & core_req_ack) req_aval_ptr <= req_aval_ptr + 1'b1;
 
 The gap after the condition can exceed `max-pad` as long as each line fits within `width`. The operator column still respects `max-pad`. Set `max-pad = 0` to disable both. A multiline branch, a separate comment line or a different kind of statement breaks the run.
 
+## Multiline binary expressions
+
+The formatter keeps line breaks around binary operators and just inside expression parentheses. Operators at the ends of lines align within their chain. Nested chains have their own columns.
+
+```systemverilog
+if (a    |
+    bddd |
+    c
+) begin
+  result = base       +
+           adjustment -
+           bias;
+end
+```
+
+Rows that exceed `width` can break further after operators. Set `max-pad = 0` to keep the breaks without adding alignment spaces. Expressions inside square brackets keep their compact formatting.
+
 ## Disabling formatting (`(* astli_fmt_skip *)`)
 
 To keep a hand-laid table or diagram as written, attach `(* astli_fmt_skip *)` to the item, statement or module:
