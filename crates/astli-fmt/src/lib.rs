@@ -33,7 +33,8 @@
 //! to line up. By default the
 //! formatter uses 100 columns, two spaces per level and a base padding
 //! limit of 12 spaces. Signal and ANSI port declarations allow twice that
-//! limit. Comment regions add one indentation level. The rules are in
+//! limit. In comment regions, the name column reserves room for packed
+//! dimensions separately. Comment regions add one indentation level. The rules are in
 //! [`docs/formatter.md`](https://github.com/fischeti/astli/blob/main/docs/formatter.md).
 //!
 //! # One file, as written
@@ -123,7 +124,8 @@ pub struct Options {
     /// The spaces of one level of indentation.
     pub indent: usize,
     /// Base padding limit per column. Signal and ANSI port declarations
-    /// allow twice this much, except for a default's `=`. Trailing comments
+    /// allow twice this much, except for a default's `=`. Inside comment
+    /// regions, packed ranges do not count towards name padding. Trailing comments
     /// and named connections are exempt. Zero disables optional padding in
     /// the columns subject to this limit.
     pub max_pad: usize,
@@ -347,6 +349,44 @@ endmodule
         let narrow = format(23, 12);
         assert!(narrow.lines().all(|line| line.len() <= 23));
         assert!(narrow.contains("  input  logic a,\n  output logic valid_o,"));
+    }
+
+    #[test]
+    fn grouped_names_reserve_packed_ranges_but_still_respect_width_and_zero_padding() {
+        let source = "module m (
+  // > Channel
+input logic valid,
+input logic [N-1:0][Words-1:0] data,
+input logic last
+);
+  // > Signals
+logic a;
+logic [N-1:0][Words-1:0] b;
+unusually_long_type_t c;
+endmodule
+";
+        let layout = |width, max_pad| {
+            format_with(
+                source,
+                Options {
+                    width,
+                    max_pad,
+                    ..Options::default()
+                },
+            )
+        };
+        let wide = layout(100, 2);
+        assert!(wide.contains("input logic                    valid ,"));
+        assert!(wide.contains("logic                    a ;"));
+        assert!(wide.contains("unusually_long_type_t c;"));
+        // The vector just fits. Moving "valid" to its column would need 41.
+        let narrow = layout(40, 2);
+        assert!(narrow.lines().all(|line| line.len() <= 40));
+        assert!(narrow.contains("    input logic valid ,"));
+        assert!(narrow.contains("    input logic [N-1:0][Words-1:0] data,"));
+        let off = layout(100, 0);
+        assert!(off.contains("    input logic valid,"));
+        assert!(off.contains("    logic a;"));
     }
 
     #[test]

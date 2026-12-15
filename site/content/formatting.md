@@ -45,6 +45,8 @@ Write a standalone `// > Heading` in
 a module or interface. It groups ports or parameters in the header, or
 port, signal, or parameter declarations in the body. This includes ports
 declared with `input`, `output`, or `inout` below a non-ANSI header.
+In a package, group parameters, variables or `typedef` declarations.
+Functions and tasks end the group.
 Put a space or tab after `>` and give the heading a name. Indent the
 headings to set their nesting. Astli gives each level the configured
 `indent` step.
@@ -147,7 +149,10 @@ A directory excludes everything under it. An excluded file is left alone even wh
 `max-pad` sets the base limit per column, 12 spaces by default. Signal declarations
 and ANSI ports in module and interface headers allow `2 × max-pad` (24 spaces
 by default) for types, packed bounds, names, commas and semicolons. Numeric
-and symbolic bounds can share a column. Assignment operators and the `=` of
+and symbolic bounds can share a column. In comment regions, the name column
+reserves room for packed ranges separately, so a scalar can align with a
+wide multidimensional bus. Base type differences still count towards the
+limit and the padded code must fit `width`. Assignment operators and the `=` of
 a default value keep the base limit. Set `max-pad = 0` to disable optional
 padding in these columns.
 

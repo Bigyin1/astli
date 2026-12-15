@@ -17,7 +17,9 @@ which PULP follows too.
 - **Comment regions always add one indentation level.**
   A standalone `// > Heading` before a declaration groups
   sibling ports or parameters in a module or interface header, or port,
-  signal, or parameter declarations in its body. In a header list, put the heading
+  signal, or parameter declarations in its body. In a package, headings group
+  parameters, variables or `typedef` declarations. A function or task ends
+  the group. In a header list, put the heading
   after the separating comma, including a leading comma in a preprocessor
   branch. The relative indentation of headings sets the nesting. A heading
   at or left of an open heading ends its region. A change of declaration
@@ -107,6 +109,10 @@ which PULP follows too.
   (12 spaces by default). Signal declarations and ANSI ports of modules and
   interfaces allow `2 × max-pad` (24 by default) for types, packed bounds,
   names, commas and semicolons. Numeric and symbolic bounds line up together.
+  Inside comment regions, the name column reserves space for packed ranges
+  separately. A scalar can line up with a multidimensional bus even when
+  the ranges exceed 24 characters. The limit still applies to differences
+  in base types, and the padded code must fit `width`.
   Assignment operators, including a port default's `=`, use the base limit.
   A column starts a new run when it would need more padding. Setting
   `max-pad = 0` disables optional padding in these columns. Named connections,

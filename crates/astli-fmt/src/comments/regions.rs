@@ -190,7 +190,7 @@ struct Headings {
     indented: bool,
 }
 
-/// One direct child of a module, interface, header list or branch and the
+/// One direct child of a module, interface, package, list or branch and the
 /// comments the formatter writes next to it.
 struct Entry<'a> {
     token: SyntaxToken,
@@ -461,9 +461,12 @@ impl Comments {
             let at = offset(token).start;
             let leading = entry.leading;
             // Marked headings group declarations by kind.
-            let kind = entry
-                .region_kind
-                .filter(|kind| matches!(kind, PORT | PORT_DECL | PARAM_DECL | VAR_DECL | ARG));
+            let kind = entry.region_kind.filter(|kind| {
+                matches!(
+                    kind,
+                    PORT | PORT_DECL | PARAM_DECL | VAR_DECL | TYPEDEF | ARG
+                )
+            });
             // A blank before a heading is allowed. A blank after the last
             // heading or before an unlabelled row separates the declarations.
             let last_heading = leading
@@ -560,7 +563,7 @@ fn section_owner(scope: &SyntaxNode) -> Option<SyntaxNode> {
         .ancestors()
         .find(|node| !matches!(node.kind(), CONDITIONAL_BRANCH | CONDITIONAL_REGION))?;
     match owner.kind() {
-        MODULE_DECL | INTERFACE_DECL => Some(owner),
+        MODULE_DECL | INTERFACE_DECL | PACKAGE_DECL => Some(owner),
         ARG_LIST
             if owner
                 .parent()
@@ -626,6 +629,7 @@ fn region_kind(
         }
         (PORT_LIST, PORT)
         | (PARAM_PORT_LIST, PARAM_DECL)
+        | (PACKAGE_DECL, VAR_DECL | PARAM_DECL | TYPEDEF)
         | (
             MODULE_DECL | INTERFACE_DECL,
             VAR_DECL | PARAM_DECL | CONTINUOUS_ASSIGN | PROCEDURAL_BLOCK | MACRO_CALL,

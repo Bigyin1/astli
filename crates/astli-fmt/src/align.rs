@@ -307,8 +307,7 @@ struct Run {
     limit: usize,
 }
 
-/// The column the comment that is `row`'s cell `at` starts at, with the
-/// cells before it padded.
+/// The end of cell `at` with the preceding cells padded.
 fn end(row: &[Cell], row_pads: &[usize], at: usize) -> usize {
     row[at].column + row_pads[..at].iter().sum::<usize>()
 }
@@ -326,11 +325,22 @@ fn room(row: &[Cell], row_pads: &[usize], at: usize, text: &Text) -> Option<usiz
     text.width.checked_sub(later.fold(line, usize::max))
 }
 
+/// In a comment group, scalar and vector names share room for the packed
+/// dimensions. Measure the base type up to the first `[` for the padding
+/// limit. The actual name column still has to fit the line.
+fn packed_start(row: &[Cell], pads: &[usize]) -> Option<usize> {
+    let open = row
+        .iter()
+        .position(|cell| cell.index == Column::Packed(0))?;
+    // The mark follows the opening bracket.
+    Some(end(row, pads, open) - 1)
+}
+
 /// The padding of each cell of each row that lines its columns up, taken
 /// left to right. A column lines up in runs of consecutive rows whose
-/// cells end within the column's padding limit of each other, so that
-/// no cell but a comment takes more, and a run that starts in one column
-/// starts in every column after it. An empty cell joins the run it is in
+/// measured ends are within the column's padding limit of each other.
+/// A run that starts in one column starts in every column after it.
+/// An empty cell joins the run it is in
 /// however far it ends from the others: its padding only indents its line,
 /// and without it what follows would stand in the empty cell's column.
 fn targets(rows: &[&[Cell]], max_pad: usize, packed: bool) -> Vec<Vec<usize>> {
@@ -355,6 +365,9 @@ fn targets(rows: &[&[Cell]], max_pad: usize, packed: bool) -> Vec<Vec<usize>> {
         }
         let terminator = matches!(index, Column::Semicolon | Column::PortComma);
         let local = terminator || dimension;
+        let grouped_names = max_pad != 0
+            && matches!(padding, Padding::Declaration)
+            && matches!(index, Column::At(0 | 1));
         // The rows with a cell in the column, where it is, and where it ends.
         let ends: Vec<(usize, usize, usize)> = (rows.iter().zip(&shifts).enumerate())
             .filter_map(|(row_at, (row, shift))| {
@@ -384,7 +397,7 @@ fn targets(rows: &[&[Cell]], max_pad: usize, packed: bool) -> Vec<Vec<usize>> {
             .saturating_sub(usize::from(terminator));
         let mut from = 0;
         while from < ends.len() {
-            // Where the run's cells end, and those of them with something in.
+            // Actual target column and the span subject to the padding limit.
             let mut last = 0;
             let mut held: Option<(usize, usize)> = None;
             let mut to = from;
@@ -402,20 +415,27 @@ fn targets(rows: &[&[Cell]], max_pad: usize, packed: bool) -> Vec<Vec<usize>> {
                         break;
                     }
                 }
-                let empty = rows[row_at][at].empty;
+                let row = rows[row_at];
+                let empty = row[at].empty;
+                let measured = if grouped_names && row[at].region != 0 {
+                    packed_start(&row[..at], &row_pads[row_at]).unwrap_or(end)
+                } else {
+                    end
+                };
                 let limited = index != Column::Comment && !empty;
                 if to > from && limited {
                     let started = starts[ends[to - 1].0 + 1..=row_at].contains(&true);
-                    let far =
-                        held.is_some_and(|(first, last)| last.max(end) - first.min(end) > limit);
+                    let far = held.is_some_and(|(first, last)| {
+                        last.max(measured) - first.min(measured) > limit
+                    });
                     if started || far {
                         break;
                     }
                 }
                 if !empty {
-                    held = Some(
-                        held.map_or((end, end), |(first, last)| (first.min(end), last.max(end))),
-                    );
+                    held = Some(held.map_or((measured, measured), |(first, last)| {
+                        (first.min(measured), last.max(measured))
+                    }));
                 }
                 last = last.max(end);
                 to += 1;
