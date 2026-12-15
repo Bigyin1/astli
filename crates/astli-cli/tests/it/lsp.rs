@@ -94,13 +94,10 @@ fn document_requests(
 }
 
 #[test]
-fn nested_comment_sections_fold_in_the_package_that_enables_them() {
+fn nested_comment_sections_fold_in_workspaces_and_packages() {
     let fixture = Fixture::new("lsp-comment-regions");
     fixture.file("astli.toml", "[workspace]\n");
-    fixture.file(
-        "ip/astli.toml",
-        "[package]\nname = \"ip\"\n[fmt]\ncomment-regions = true\n",
-    );
+    fixture.file("ip/astli.toml", "[package]\nname = \"ip\"\n");
     let ports = "\
 module m (
   // > AXI
@@ -183,15 +180,7 @@ endmodule
         json!({}),
     );
     let port_list = json!({ "startLine": 0, "endLine": 8 });
-    assert_eq!(
-        folds[0],
-        json!([
-            port_list,
-            { "startLine": 1, "endLine": 5, "kind": "region" },
-            { "startLine": 1, "endLine": 2, "kind": "comment" },
-            { "startLine": 7, "endLine": 8, "kind": "region" }
-        ])
-    );
+    assert_eq!(folds[0], folds[1]);
     assert_eq!(
         folds[1],
         json!([
@@ -242,12 +231,12 @@ fn the_packages_fmt_lays_out_what_the_server_formats() {
     std::fs::create_dir_all(fixture.path().join(".git")).expect("a repository");
     fixture.file(
         "astli.toml",
-        "[workspace]\n\n[fmt]\nindent = 4\ncomment-regions = false\nexclude = [\"vendor\"]\n",
+        "[workspace]\n\n[fmt]\nindent = 4\nexclude = [\"vendor\"]\n",
     );
     // A member, over the root's `[fmt]`.
     fixture.file(
         "ip/a/astli.toml",
-        "[package]\nname = \"a\"\n\n[fmt]\ncomment-regions = true\n",
+        "[package]\nname = \"a\"\n\n[fmt]\nwidth = 80\n",
     );
     let unformatted = concat!(
         "module m;\n",
@@ -279,23 +268,6 @@ fn the_packages_fmt_lays_out_what_the_server_formats() {
         json!({ "start": { "line": 1, "character": 0 }, "end": { "line": 3, "character": 0 } });
     let bus =
         json!({ "start": { "line": 4, "character": 0 }, "end": { "line": 10, "character": 0 } });
-    let root_style = json!([
-        {
-            "range": signals,
-            "newText": "    // Signals\n    logic q;\n",
-        },
-        {
-            "range": bus,
-            "newText": concat!(
-                "    // > Bus\n",
-                "    // > Requests\n",
-                "    // > Handshake\n",
-                "    logic valid;\n",
-                "    // > Responses\n",
-                "    logic ready;\n",
-            ),
-        },
-    ]);
     let member_style = json!([
         {
             "range": signals,
@@ -313,7 +285,7 @@ fn the_packages_fmt_lays_out_what_the_server_formats() {
             ),
         },
     ]);
-    assert_eq!(edits, [root_style, json!([]), member_style]);
+    assert_eq!(edits, [member_style.clone(), json!([]), member_style]);
     assert!(shown.is_empty(), "{shown:?}");
 }
 

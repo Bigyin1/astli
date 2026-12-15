@@ -178,42 +178,30 @@ endmodule
 module tail;
 endmodule
 ";
-    let ordinary_comments = "\
-module m;
-    logic       q;
-    // Signals
-    logic [7:0] data;
+    fixture.file("astli.toml", "[fmt]\nindent = 4\n");
+    let file = fixture.file("rtl/m.sv", input);
+    let output = driver(&fixture)
+        .dir(fixture.path().join("rtl"))
+        .args(["fmt", "m.sv"]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert_eq!(std::fs::read_to_string(file).unwrap(), regions);
+}
 
-    // > Options
-    localparam bit Enable = 1'b1;
-    child u_child (
-        .clk_i (clk),
-        // Data
-        .data_i(data)
+#[test]
+fn comment_regions_are_always_enabled() {
+    let fixture = Fixture::new("fmt-regions");
+    let file = fixture.file("m.sv", "module m;\n// > Signals\nlogic q;\nendmodule\n");
+    let output = driver(&fixture).args(["fmt", "m.sv"]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert_eq!(
+        std::fs::read_to_string(file).unwrap(),
+        "module m;\n  // > Signals\n    logic q;\nendmodule\n"
     );
-endmodule
-
-// More modules
-module tail;
-endmodule
-";
-    for (setting, expected) in [
-        ("", ordinary_comments),
-        ("comment-regions = true\n", regions),
-        ("comment-regions = false\n", ordinary_comments),
-    ] {
-        fixture.file("astli.toml", &format!("[fmt]\nindent = 4\n{setting}"));
-        let file = fixture.file("rtl/m.sv", input);
-        let output = driver(&fixture)
-            .dir(fixture.path().join("rtl"))
-            .args(["fmt", "m.sv"]);
-
-        assert!(output.status.success(), "{}", stderr(&output));
-        assert_eq!(
-            std::fs::read_to_string(file).unwrap(),
-            expected,
-            "{setting}"
-        );
+    for flag in [true, false] {
+        fixture.file("astli.toml", &format!("[fmt]\ncomment-regions = {flag}\n"));
+        let output = driver(&fixture).args(["fmt", "m.sv"]);
+        assert!(!output.status.success());
+        assert!(stderr(&output).contains("unknown field `comment-regions`"));
     }
 }
 

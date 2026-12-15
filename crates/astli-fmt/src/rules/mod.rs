@@ -30,10 +30,10 @@ pub(crate) use stmt::is_empty_stmt;
 pub(crate) fn write(
     root: &SyntaxNode,
     source: &str,
-    comment_regions: bool,
+    find_boundaries: bool,
 ) -> (Doc, Vec<SyntaxNode>) {
     let empty = Regions::default();
-    let (writer, doc) = write_with_comments(root, source, &empty, comment_regions);
+    let (writer, doc) = write_with_comments(root, source, &empty, find_boundaries);
     let regions = writer.comment_regions(root);
     if regions.is_empty() {
         return (doc, writer.unformatted);

@@ -125,10 +125,6 @@ pub struct Options {
     /// comment and a named connection are exempt. Zero lines up only cells
     /// that already end together, and a value past `width` never limits.
     pub max_pad: usize,
-    /// Whether to indent declarations under `// > Title` and preserve
-    /// existing folds under eligible standalone comments.
-    /// Disabled by default.
-    pub comment_regions: bool,
 }
 
 impl Default for Options {
@@ -137,7 +133,6 @@ impl Default for Options {
             width: 100,
             indent: 2,
             max_pad: 12,
-            comment_regions: false,
         }
     }
 }
@@ -176,7 +171,7 @@ pub fn format(tree: &SyntaxTree, options: &Options) -> Result<String, Refusal> {
     if encrypted(tree.root()) {
         return Ok(tree.source().to_string());
     }
-    let (doc, _) = rules::write(tree.root(), tree.source(), options.comment_regions);
+    let (doc, _) = rules::write(tree.root(), tree.source(), tree.source().contains("//"));
     let formatted = print(&doc, layout(tree, options));
     transparency::check(tree.source(), &formatted)?;
     Ok(formatted)
@@ -193,7 +188,7 @@ pub fn unformatted(tree: &SyntaxTree) -> Vec<SyntaxNode> {
     rules::write(tree.root(), tree.source(), false).1
 }
 
-/// The comment regions that formatting with `comment_regions` enabled would
+/// The comment regions that formatting would
 /// indent, in source order. Each byte range starts at the heading's `//`
 /// and ends at the next boundary in the original source.
 pub fn comment_regions(tree: &SyntaxTree) -> Vec<std::ops::Range<usize>> {
@@ -296,7 +291,6 @@ mod tests {
         let options = Options {
             indent: 4,
             width: 48,
-            comment_regions: true,
             ..Options::default()
         };
         assert_eq!(format_with(source, options), formatted);

@@ -13,10 +13,7 @@ case "${1##*/}" in
         grep -Fq 'lowRISC' style.md
         grep -Fq '// > Heading' style.md
         "$@" --init
-        grep -Fqx 'comment-regions = true' astli.toml
-        ;;
-    *)
-        printf '[fmt]\ncomment-regions = true\n' > astli.toml
+        grep -Fqx 'indent = 2' astli.toml
         ;;
 esac
 
