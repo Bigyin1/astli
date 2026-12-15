@@ -2,8 +2,8 @@
 // its own.
 module m;
   foo u_foo (
-    .a(a),
-    .b()
+    .a (a),
+    .b ( )
   );
   always_ff @( posedge clk ) if (en) q <= d;
 endmodule

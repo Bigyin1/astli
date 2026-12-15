@@ -26,7 +26,7 @@ module aplic #(
   // Last item
     logic tail;
 
-  // Connection lists use the standard layout.
+  // Nested connection groups have their own columns.
   child u_child (
     .clk_i(clk),
     // AXI

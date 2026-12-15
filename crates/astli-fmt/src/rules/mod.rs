@@ -24,6 +24,7 @@ mod preproc;
 mod stmt;
 
 pub(crate) use items::{macro_declarator, skipped};
+pub(crate) use list::{comma_first, is_connection, prefixed_arg};
 pub(crate) use stmt::is_empty_stmt;
 
 /// The document for the file `root` holds, and the nodes no rule laid out.

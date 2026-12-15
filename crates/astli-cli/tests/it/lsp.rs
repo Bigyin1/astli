@@ -226,6 +226,49 @@ endmodule
 }
 
 #[test]
+fn connections_fold_by_parent_and_channel_with_leading_commas() {
+    let fixture = Fixture::new("lsp-instance-regions");
+    let source = "module top;
+  bridge #(
+    // Widths
+      .WIDTH(32)
+  ) u_bridge (
+     .clk_i(clk_i)
+    // AXI
+      // AW
+        ,.awaddr_i(address)
+        ,.awvalid_i(valid)
+      // W
+        ,.wdata_i(data)
+        ,.wstrb_i(strb)
+    ,.irq_o(irq)
+  );
+endmodule
+";
+    let file = fixture.file("top.sv", source);
+    let (folds, shown) = document_requests(
+        &fixture,
+        &[(&file, source)],
+        "textDocument/foldingRange",
+        json!({}),
+    );
+    assert!(shown.is_empty(), "{shown:?}");
+    let regions: Vec<_> = folds[0]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|range| range["kind"] == "region")
+        .map(|range| {
+            (
+                range["startLine"].as_u64().unwrap(),
+                range["endLine"].as_u64().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(regions, [(2, 3), (6, 12), (7, 9), (10, 12)]);
+}
+
+#[test]
 fn the_packages_fmt_lays_out_what_the_server_formats() {
     let fixture = Fixture::new("lsp-fmt");
     std::fs::create_dir_all(fixture.path().join(".git")).expect("a repository");

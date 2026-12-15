@@ -182,6 +182,16 @@ impl Writer<'_> {
     /// and in its table; any other token would be stray. Each item starts
     /// with `line`, which breaks it from what is before it.
     pub(super) fn items(&mut self, elements: &[SyntaxElement], line: &Doc) -> Doc {
+        if let Some(arg) = elements
+            .iter()
+            .filter(|it| it.kind() == ARG)
+            .filter_map(SyntaxElement::as_node)
+            .find(|arg| first_significant(arg).is_some_and(|t| t.kind() == DOT))
+            && super::is_connection(arg)
+            && let Some(scope) = arg.parent()
+        {
+            return self.connection_rows(elements, super::comma_first(&scope));
+        }
         // A single item without a table can go straight to its layout rule.
         // In particular, nested scopes need no frame for building runs.
         if let [element @ NodeOrToken::Node(item)] = elements
@@ -299,7 +309,7 @@ impl Writer<'_> {
     /// An item after `line`, on lines of its own if that breaks, and after an
     /// empty line if it had one. An attribute on it can ask for it to be
     /// written as it was read.
-    fn item(
+    pub(super) fn item(
         &mut self,
         item: &SyntaxNode,
         line: &Doc,

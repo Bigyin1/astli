@@ -114,7 +114,7 @@ impl Folds<'_> {
                 }
                 CASE_STMT | SPECIFY_BLOCK | UDP_TABLE | CONSTRAINT_BLOCK | ENUM_TYPE
                 | STRUCT_TYPE | UNION_TYPE => self.body(&child, None),
-                ARG_LIST if node.kind() == INSTANCE => {
+                ARG_LIST if matches!(node.kind(), INSTANCE | INSTANTIATION) => {
                     self.groups(child.children());
                     self.body(&child, None);
                 }

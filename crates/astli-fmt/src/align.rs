@@ -28,6 +28,7 @@ pub(crate) enum Column {
     /// The column a rule numbered, left to right.
     At(usize),
     Semicolon,
+    ClosingParen,
     /// A comment at the end of a line, after every other.
     Comment,
 }
@@ -223,9 +224,12 @@ fn table(rows: &[&[Cell]], text: &Text, pads: &mut Vec<(usize, usize)>) {
 // Optional padding just before punctuation must not split an otherwise
 // aligned table when a line is already at the width limit.
 fn complete(row: &[Cell], cells: usize) -> bool {
-    row[cells..]
-        .iter()
-        .all(|cell| matches!(cell.index, Column::Semicolon | Column::Comment))
+    row[cells..].iter().all(|cell| {
+        matches!(
+            cell.index,
+            Column::Semicolon | Column::ClosingParen | Column::Comment
+        )
+    })
 }
 
 /// Lines up the trailing comments of `rows`, whose other cells have taken
@@ -345,6 +349,7 @@ fn targets(rows: &[&[Cell]], max_pad: usize, packed: bool) -> Vec<Vec<usize>> {
                         }
                         next.column
                     }
+                    Column::ClosingParen if row[0].index != Column::At(0) => return None,
                     _ => row[at].column,
                 };
                 Some((row_at, at, end + space + shift))

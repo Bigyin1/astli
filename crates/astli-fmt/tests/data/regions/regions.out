@@ -26,16 +26,16 @@ module aplic #(
   // Last item
     logic tail;
 
-  // Connection lists use the standard layout.
+  // Nested connection groups have their own columns.
   child u_child (
-    .clk_i        (clk),
+    .clk_i (clk),
     // AXI
-    .axi_valid_i  (valid),
-    // Data
-    .axi_payload_i(data),
+      .axi_valid_i (valid),
+      // Data
+        .axi_payload_i (data),
 
-    .axi_ready_o(ready),
-    .done_o     (outside)
+      .axi_ready_o (ready),
+    .done_o (outside)
   );
 endmodule
 

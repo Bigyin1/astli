@@ -1,9 +1,12 @@
 //! Lists in parentheses: a header's, a call's and an instance's, and the
 //! packing of entries between brackets.
 
-use astli_syntax::{SyntaxElement, SyntaxKind, SyntaxKind::*, SyntaxNode};
+use astli_syntax::{
+    SyntaxElement, SyntaxKind, SyntaxKind::*, SyntaxNode, SyntaxToken, first_significant,
+};
 use rowan::NodeOrToken;
 
+use super::items::blank_line_before;
 use super::{Writer, significant_children};
 use crate::doc::Doc;
 
@@ -41,6 +44,66 @@ impl Writer<'_> {
             false => Doc::SoftLine,
         };
         Doc::group(self.enclosed(header, entries, close, &line))
+    }
+
+    /// A named connection list owns the separators, including those opening
+    /// an optional branch. Never carry a comma over a comment or directive.
+    pub(super) fn connection_rows(&mut self, entries: &[SyntaxElement], leading: bool) -> Doc {
+        let mut rows = Vec::new();
+        let mut prefix = None;
+        for (i, entry) in entries.iter().enumerate() {
+            match entry {
+                NodeOrToken::Token(comma) => {
+                    let starts = starts_line(comma);
+                    let following = entries.get(i + 1).and_then(SyntaxElement::as_node);
+                    let can_move = following.is_some_and(|arg| {
+                        arg.kind() == ARG
+                            && first_significant(arg).is_some_and(|dot| {
+                                let gap = &self.source[usize::from(comma.text_range().end())
+                                    ..usize::from(dot.text_range().start())];
+                                dot.kind() == DOT && gap.trim().is_empty()
+                            })
+                    });
+                    let after_comment = starts
+                        && comma
+                            .prev_token()
+                            .and_then(|it| it.prev_token())
+                            .is_some_and(|it| {
+                                matches!(it.kind(), LINE_COMMENT | BLOCK_COMMENT)
+                                    || it.text() == "`endif"
+                            });
+                    if can_move && (leading || after_comment || i == 0) {
+                        prefix = Some(comma);
+                    } else {
+                        if i == 0 || (starts && !can_move) {
+                            rows.push(Doc::HardLine);
+                        }
+                        rows.push(self.token(comma));
+                    }
+                }
+                NodeOrToken::Node(arg) if arg.kind() == ARG => {
+                    let comma = match prefix.take() {
+                        Some(comma) => Doc::concat([blank_line_before(comma), self.token(comma)]),
+                        None if leading => Doc::text(" "),
+                        None => Doc::nil(),
+                    };
+                    let prior = i.checked_sub(1).and_then(|at| entries[at].as_token());
+                    rows.push(self.item(arg, &Doc::HardLine, |this, arg| {
+                        let row = Doc::concat([comma, this.layout(arg)]);
+                        // An outdent is measured at the original start of the row,
+                        // even when a mixed list moves this separator.
+                        match prior {
+                            Some(token) => this
+                                .regions
+                                .close_before_item(token.text_range().start().into(), row),
+                            None => row,
+                        }
+                    }));
+                }
+                NodeOrToken::Node(node) => rows.push(self.item(node, &Doc::HardLine, Self::layout)),
+            }
+        }
+        Doc::concat(rows)
     }
 
     /// `bind`, where it binds, and the instantiation, which starts on the
@@ -133,7 +196,7 @@ impl Writer<'_> {
         ] = children
             && is_connection(arg)
         {
-            docs.insert(2, Doc::Cell(0));
+            docs.insert(2, Doc::concat([Doc::Cell(0), Doc::Space]));
         }
         if !attributes.is_empty() {
             docs.insert(0, Doc::concat([self.spaced(attributes), Doc::Space]));
@@ -295,11 +358,62 @@ pub(super) fn is_arg_list(list: &SyntaxNode, arg: SyntaxKind) -> bool {
 /// Whether `arg` connects a port or a parameter of an instance, as opposed to
 /// being an argument to a call. A directive between it and its list does not
 /// change which it is.
-fn is_connection(arg: &SyntaxNode) -> bool {
+pub(crate) fn is_connection(arg: &SyntaxNode) -> bool {
     arg.ancestors()
         .skip(1)
         .find(|it| !matches!(it.kind(), CONDITIONAL_BRANCH | CONDITIONAL_REGION))
         .filter(|it| it.kind() == ARG_LIST)
         .and_then(|list| list.parent())
         .is_some_and(|it| matches!(it.kind(), INSTANCE | INSTANTIATION))
+}
+
+fn starts_line(token: &SyntaxToken) -> bool {
+    token
+        .prev_token()
+        .is_some_and(|space| space.kind() == WHITESPACE && space.text().contains('\n'))
+}
+
+/// The first inter-line separator sets the style. Ignore commas inside
+/// expressions and separators before a directive.
+pub(crate) fn comma_first(list: &SyntaxNode) -> bool {
+    list.children_with_tokens()
+        .filter_map(SyntaxElement::into_token)
+        .filter(|t| t.kind() == COMMA)
+        .find_map(|comma| {
+            let next = next_argument(&comma)?;
+            if starts_line(&comma) {
+                Some(true)
+            } else if super::stmt::starts_on_new_line(&next) {
+                Some(false)
+            } else {
+                None
+            }
+        })
+        .unwrap_or(false)
+}
+
+fn next_argument(comma: &SyntaxToken) -> Option<SyntaxNode> {
+    let next = std::iter::successors(
+        comma.next_sibling_or_token(),
+        SyntaxElement::next_sibling_or_token,
+    )
+    .find(|it| !it.kind().is_trivia())?
+    .into_node()?;
+    (next.kind() == ARG).then_some(next)
+}
+
+/// A comma on the same line as the dot belongs to that row. A standalone
+/// heading before it labels the argument as well.
+pub(crate) fn prefixed_arg(comma: &SyntaxToken) -> Option<SyntaxNode> {
+    if comma.kind() != COMMA || !starts_line(comma) {
+        return None;
+    }
+    let arg = next_argument(comma)?;
+    let dot = first_significant(&arg)?;
+    let before = dot.prev_token()?;
+    let adjacent = before == *comma
+        || (before.kind() == WHITESPACE
+            && !before.text().contains('\n')
+            && before.prev_token().as_ref() == Some(comma));
+    (adjacent && dot.kind() == DOT && is_connection(&arg)).then_some(arg)
 }

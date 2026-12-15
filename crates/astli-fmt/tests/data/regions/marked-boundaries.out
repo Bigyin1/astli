@@ -36,7 +36,7 @@ interface bus_if #(
     int   count;
 endinterface
 
-// An explicit heading does not group procedural statements or connections.
+// A marked heading groups connections but leaves procedural statements alone.
 module other;
   initial begin
     // > Stimulus
@@ -45,8 +45,8 @@ module other;
   end
   child u_child (
     // > Data
-    .a_i(a),
-    .b_i(b)
+      .a_i (a),
+      .b_i (b)
   );
 endmodule
 

@@ -67,8 +67,8 @@ expansions.sv:59:26 `FIELDS
     expands here to
 
     ```systemverilog
-    logic       first;
-    logic [7:0] second;
+    logic       first  ;
+    logic [7:0] second ;
     ```
 
 expansions.sv:63:27 `WIDEST

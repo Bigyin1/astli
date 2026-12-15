@@ -30,8 +30,8 @@ module m;
   end
 
   mod u_mod (
-    .clk_i,              // clock
-    .d_i            (d), // data
-    .a_longer_name_o(q)  // out
+    .clk_i,               // clock
+    .d_i             (d), // data
+    .a_longer_name_o (q)  // out
   );
 endmodule

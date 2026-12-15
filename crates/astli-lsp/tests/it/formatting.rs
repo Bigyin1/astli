@@ -74,9 +74,9 @@ fn formatted(text: &str, options: &Options) -> String {
 
 const UNFORMATTED: &str = "\
 module m;
-  logic a;
+  logic a ;
      logic   b;
-  logic c;
+  logic c ;
 assign a=b;
 endmodule
 ";
@@ -136,7 +136,7 @@ fn the_hosts_layout_is_the_one_formatted_with() {
     client.open(&uri, UNFORMATTED);
     let edits = format(&mut client, &uri);
     let expected = formatted(UNFORMATTED, &indented);
-    assert!(expected.contains("\n    logic a;"), "{expected}");
+    assert!(expected.contains("\n    logic a ;"), "{expected}");
     assert_eq!(apply(UNFORMATTED, &edits, true), expected);
     client.finish();
 }

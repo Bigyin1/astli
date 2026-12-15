@@ -335,6 +335,7 @@ fn place(
     }
     let trailing = prev.and_then(|prev| largest(prev, next));
     let leading = next.and_then(|next| largest(next, prev));
+    let prefixed = next.and_then(crate::rules::prefixed_arg);
     let upto = next.map_or(source.len(), |next| offset(next).start);
     let ends: Vec<usize> = (gap.iter().skip(1).map(|(token, _)| offset(token).start))
         .chain([upto])
@@ -378,7 +379,13 @@ fn place(
         let labels = token.kind() == BLOCK_COMMENT
             && newlines(source, offset(&token).end, upto) == 0
             && !next.is_some_and(opens_line);
-        let place = match (&trailing, &leading, prev) {
+        // A heading above a leading comma goes with the following connection.
+        let leading = if on_prev_line {
+            leading.as_ref()
+        } else {
+            leading.as_ref().or(prefixed.as_ref())
+        };
+        let place = match (&trailing, leading, prev) {
             (_, _, Some(prev)) if on_prev_line && prev.kind() == LINE_CONTINUATION => Place::Inside,
             _ if line_directive(&token).is_some() => Place::Inside,
             (_, Some(node), _) if on_prev_line && labels => Place::Leading(node.clone()),

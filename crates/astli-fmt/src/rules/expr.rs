@@ -381,15 +381,26 @@ impl Writer<'_> {
     pub(super) fn paren_expr(&mut self, expr: &SyntaxNode) -> Doc {
         let children = significant_children(expr);
         match &children[..] {
-            [open, NodeOrToken::Node(inner), close]
+            [open, inner @ .., close]
                 if open.kind() == L_PAREN
                     && close.kind() == R_PAREN
-                    && inner.kind() != VERBATIM =>
+                    && matches!(inner, [] | [NodeOrToken::Node(_)])
+                    && !inner.iter().any(|it| it.kind() == VERBATIM) =>
             {
-                Doc::concat(children.iter().map(|it| self.element(it)))
-            }
-            [open, close] if open.kind() == L_PAREN && close.kind() == R_PAREN => {
-                Doc::concat(children.iter().map(|it| self.element(it)))
+                let connection = expr.parent().is_some_and(|arg| {
+                    arg.kind() == ARG
+                        && super::is_connection(&arg)
+                        && astli_syntax::first_significant(&arg)
+                            .is_some_and(|token| token.kind() == DOT)
+                });
+                let mut docs: Vec<_> = children.iter().map(|it| self.element(it)).collect();
+                if connection {
+                    docs.insert(
+                        docs.len() - 1,
+                        Doc::Mark(crate::align::Column::ClosingParen),
+                    );
+                }
+                Doc::concat(docs)
             }
             // Delays, or the signals an event list names.
             [open, inner @ .., close]

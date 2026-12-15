@@ -170,7 +170,7 @@ module m;
     child u_child (
         .clk_i (clk),
         // Data
-        .data_i(data)
+            .data_i (data)
     );
 endmodule
 

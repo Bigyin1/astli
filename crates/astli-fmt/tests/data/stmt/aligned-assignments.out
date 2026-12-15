@@ -22,8 +22,8 @@ module m;
   end
 
   mod u_mod (
-    .a                                    (a),
-    .b                                    (b),
-    .a_connection_far_longer_than_the_rest(c)
+    .a                                     (a),
+    .b                                     (b),
+    .a_connection_far_longer_than_the_rest (c)
   );
 endmodule
