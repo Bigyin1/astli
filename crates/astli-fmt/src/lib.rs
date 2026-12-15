@@ -18,7 +18,7 @@
 //! assert_eq!(
 //!     format(&tree, &Options::default()).unwrap(),
 //!     r"module top (
-//!   input  logic       clk,
+//!   input  logic       clk ,
 //!   output logic [7:0] q
 //! );
 //!   logic [7:0] count  ; // counter
@@ -322,6 +322,29 @@ endmodule
         assert!(result.contains("        logic [ 0:11] value;"));
         assert!(result.contains("        logic [  5:0] valid;"));
         assert!(result.contains("         .i (in)\n        ,.out (long_output)"));
+    }
+
+    #[test]
+    fn port_comma_padding_respects_width_and_max_pad() {
+        let source = "module m(input logic a, output logic valid_o, inout wire pad_io); endmodule";
+        let format = |width, max_pad| {
+            format_with(
+                source,
+                Options {
+                    width,
+                    max_pad,
+                    ..Options::default()
+                },
+            )
+        };
+        assert_eq!(
+            format(100, 0),
+            "module m (\n  input logic a,\n  output logic valid_o,\n  inout wire pad_io\n);\nendmodule\n"
+        );
+        assert!(format(100, 2).contains("  input  logic a ,\n  output logic valid_o ,"));
+        let narrow = format(23, 12);
+        assert!(narrow.lines().all(|line| line.len() <= 23));
+        assert!(narrow.contains("  input  logic a,\n  output logic valid_o,"));
     }
 
     #[test]

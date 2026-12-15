@@ -21,6 +21,7 @@ fn style_prints_rules_and_a_config_without_reading_the_manifest() {
         "lowRISC",
         "Named connections align",
         "Leading commas",
+        "Trailing port commas",
         ",.awvalid_i",
         "Each packed dimension",
         "## Expressions",

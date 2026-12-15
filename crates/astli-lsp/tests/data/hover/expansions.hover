@@ -27,8 +27,8 @@ expansions.sv:50:3 `BUS_PORTS
     expands here to
 
     ```systemverilog
-    input  logic       in_valid,
-    output logic       in_ready,
+    input  logic       in_valid ,
+    output logic       in_ready ,
     input  logic [7:0] in_data
     ```
 

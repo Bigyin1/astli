@@ -355,16 +355,24 @@ pub(super) fn is_arg_list(list: &SyntaxNode, arg: SyntaxKind) -> bool {
     }
 }
 
-/// Whether `arg` connects a port or a parameter of an instance, as opposed to
-/// being an argument to a call. A directive between it and its list does not
-/// change which it is.
+/// Only modules and interfaces use the ANSI header layout.
+pub(super) fn is_header_port(port: &SyntaxNode) -> bool {
+    list_owner(port, PORT_LIST).is_some_and(|it| matches!(it.kind(), MODULE_DECL | INTERFACE_DECL))
+}
+
+/// Whether `arg` connects a port or a parameter of an instance.
 pub(crate) fn is_connection(arg: &SyntaxNode) -> bool {
-    arg.ancestors()
+    list_owner(arg, ARG_LIST).is_some_and(|it| matches!(it.kind(), INSTANCE | INSTANTIATION))
+}
+
+/// Conditional branches between an entry and its list preserve the owner.
+fn list_owner(entry: &SyntaxNode, kind: SyntaxKind) -> Option<SyntaxNode> {
+    entry
+        .ancestors()
         .skip(1)
         .find(|it| !matches!(it.kind(), CONDITIONAL_BRANCH | CONDITIONAL_REGION))
-        .filter(|it| it.kind() == ARG_LIST)
+        .filter(|it| it.kind() == kind)
         .and_then(|list| list.parent())
-        .is_some_and(|it| matches!(it.kind(), INSTANCE | INSTANTIATION))
 }
 
 fn starts_line(token: &SyntaxToken) -> bool {

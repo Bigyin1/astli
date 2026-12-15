@@ -4,19 +4,19 @@ module irq_capture (
   // > External inputs
     // > Interrupt pins
       // > Edge detectors
-        input logic rise_i,
-        input logic fall_i,
+        input logic rise_i ,
+        input logic fall_i ,
     // > Clocks
-      input logic async_clk_i,
+      input logic async_clk_i ,
 `elsif SYNC_IRQ
   // > Synchronous inputs
     // > Interrupt bus
-      input logic [7:0] irq_i,
+      input logic [7:0] irq_i ,
 `else
   // > Test inputs
-    input logic test_irq_i,
+    input logic test_irq_i ,
 `endif
-  input  logic rst_ni,
+  input  logic rst_ni ,
   output logic pending_o
 );
 endmodule

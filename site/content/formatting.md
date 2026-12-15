@@ -71,12 +71,12 @@ headings to set their nesting. Astli gives each level the configured
     ```systemverilog
     module bridge (
       // > Clocks
-        input logic clk_i,
+        input logic clk_i ,
 
       // > AXI
         // > AW
-          input logic awvalid_i,
-          input logic awready_i,
+          input logic awvalid_i ,
+          input logic awready_i ,
 
       output logic irq_o
     );
@@ -152,7 +152,7 @@ Consecutive declarations and statements of one kind are aligned in columns:
 | Element | Alignment Anchor |
 | :--- | :--- |
 | Signal declarations | Name, packed bounds per dimension, and semicolon for declarations without an initializer |
-| Port lists | Direction (`input`/`output`), data type, port name, and a default's `=` |
+| Port lists | Direction (`input`/`output`/`inout`), data type, port name, a default's `=`, and trailing commas in ANSI module and interface headers |
 | Parameter lists | Parameter keyword, data type, parameter name, and `=` operator |
 | Assignments (`assign`, `<=`, `=`) | Assignment operator |
 | Named instantiations (`.name(...)`) | Opening `(` and single-line closing `)` |
@@ -168,6 +168,11 @@ assign data_o  = data_q; // registered output
 ```
 
 ### Grouping and breaking alignment runs
+
+Sibling port groups share a name column. Each group aligns its own
+trailing commas after any unpacked dimensions or default values, leaving
+at least one space before the comma when the padding and width limits
+allow. A comma that opens a conditional branch stays in that branch.
 
 Outside sibling regions, a blank line ends an alignment run.
 

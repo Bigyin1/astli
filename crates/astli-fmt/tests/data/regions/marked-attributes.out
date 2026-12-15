@@ -1,12 +1,12 @@
 // Synthesis attributes prefix formatted declarations and do not end a section.
 module attributed_ports (
   // > Clocks
-    (* keep = "true" *) input logic core_clk_i,
-    input logic bus_clk_i,
+    (* keep = "true" *) input logic core_clk_i ,
+    input logic bus_clk_i ,
 
   // > Debug
     // > Outputs
-      (* mark_debug = "true" *) output logic valid_o,
+      (* mark_debug = "true" *) output logic valid_o ,
       output logic ready_o
 );
   // > State

@@ -20,8 +20,8 @@ module optional_bus #(
   // > Debug
     // > Trace
       // Both signals use clk_i.
-      input  logic trace_en_i,
-      output logic trace_o,
+      input  logic trace_en_i ,
+      output logic trace_o    ,
     // > Counters
       output logic count_o
 `elsif HAS_TEST

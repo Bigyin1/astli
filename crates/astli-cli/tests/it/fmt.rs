@@ -63,7 +63,7 @@ fn fmt_diff_is_a_patch_that_formats_the_file() {
 --- {messy}
 +++ {messy}
 @@ -4,5 +4,5 @@
-   input  logic [Width-1:0] a_i,
+   input  logic [Width-1:0] a_i ,
    output logic [Width-1:0] z_o
  );
 -      assign z_o = ~a_i;

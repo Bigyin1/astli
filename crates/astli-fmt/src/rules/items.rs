@@ -7,9 +7,10 @@ use astli_syntax::{
 };
 use rowan::NodeOrToken;
 
-use super::list::is_arg_list;
+use super::list::{is_arg_list, is_header_port};
 use super::stmt::{is_empty_stmt, starts_on_new_line};
 use super::{Writer, separation, significant_children};
+use crate::align::Column;
 use crate::doc::Doc;
 
 impl Writer<'_> {
@@ -224,6 +225,7 @@ impl Writer<'_> {
 
     fn regular_items(&mut self, elements: &[SyntaxElement], line: &Doc) -> Doc {
         let mut docs = Vec::new();
+        let port_commas = ansi_ports(elements);
         // What the run is made of, and what it wrote.
         let mut run: Option<(Run, Vec<Doc>)> = None;
         let mut prev: Option<&SyntaxElement> = None;
@@ -264,6 +266,12 @@ impl Writer<'_> {
                 }
                 // A list that stays on one line has a space after each comma.
                 NodeOrToken::Token(comma) if comma.kind() == COMMA => {
+                    if port_commas
+                        && prev.is_some_and(|it| it.kind() == PORT)
+                        && let Some((Run::Of(PORT), rows)) = &mut run
+                    {
+                        rows.push(Doc::Mark(Column::PortComma));
+                    }
                     Doc::concat([self.token(comma), Doc::Space])
                 }
                 // The `;` after a property is written after its last line.
@@ -349,6 +357,22 @@ impl Writer<'_> {
         let doc = Doc::concat(rows);
         Doc::table_groups(doc, groups.count)
     }
+}
+
+/// A direction or a type distinguishes an ANSI list from a list of names.
+/// Subsequent ports can inherit both and still share the comma column.
+fn ansi_ports(elements: &[SyntaxElement]) -> bool {
+    elements
+        .iter()
+        .filter(|it| it.kind() == PORT)
+        .filter_map(SyntaxElement::as_node)
+        .find(|port| {
+            port.children_with_tokens().any(|it| {
+                matches!(it.kind(), INPUT_KW | OUTPUT_KW | INOUT_KW | TYPE_REF)
+                    || it.kind().is_net_type()
+            })
+        })
+        .is_some_and(is_header_port)
 }
 
 /// The parser can read a macro type and the rest of its declaration as

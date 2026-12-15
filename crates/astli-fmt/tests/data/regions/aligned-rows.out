@@ -4,12 +4,12 @@ module aligned_rows #(
   // Shares the previous parameter's type.
                 Second = 2
 ) (
-  input logic       outside_i,
+  input logic       outside_i ,
   // Shares the previous port's direction.
-        logic       shared_i,
+        logic       shared_i  ,
   // Inputs
-  input logic [7:0] a_i,
-  input logic       ready_i,
+  input logic [7:0] a_i       ,
+  input logic       ready_i   ,
   input logic       valid_i
 );
   // The call's arguments are deeper than the statement.
@@ -35,7 +35,7 @@ module implicit_rows #(
   WriteDepth = 4
 ) (
   // Clocks
-  logic clk_i,
+  logic clk_i ,
   logic rst_ni
 );
 endmodule

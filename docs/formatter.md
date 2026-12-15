@@ -119,13 +119,33 @@ which PULP follows too.
   headers in the corpus do to 148 with the import on the `module` line.
 - **An attribute on a design unit or class goes on a line of its own**, as
   all 20 in the corpus do. One on an item stays on the item's line.
-- **Ports align** in four columns: the direction, the type, the name, and a
+- **Ports align** on the direction, the type, the name, and a
   default's `=`. The direction is padded so that types start together, as
   1223 port lists in the corpus have it to 362 that follow it with one space.
   An entry with no direction, an interface port or an argument that takes
   the direction of the one before it, leaves that cell empty, and its type
   and name stand in the columns the others' do. A list in which no entry
   has a direction has no such column.
+- **Trailing port commas** in ANSI module and interface headers stay on the
+  declaration line. Sibling groups share the name column. Each group aligns
+  its own commas after any unpacked dimensions or default values. Leave at
+  least one space before the comma when `width` and `max-pad` allow it.
+  Leave the last port without a comma. A comma opening a conditional
+  branch stays inside that branch.
+
+  ```systemverilog
+  module bridge (
+    // Data
+      input  logic [ 7:0] data_i  ,
+      inout  wire  [15:0] bus_io  ,
+      output logic        ready_o ,
+    // Status
+      input  logic        en_i ,
+      output logic        done_o
+  );
+  endmodule
+  ```
+
 - **Every broken list is a table**, whether or not a directive stands in it:
   a module's, interface's or program's ports and parameters, a function's,
   task's, covergroup's, property's, sequence's or checker's arguments, a

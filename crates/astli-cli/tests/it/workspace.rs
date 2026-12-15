@@ -436,7 +436,7 @@ fn a_virtual_root_holds_no_files_and_stands_for_its_members() {
 /// `indent`.
 fn blocking_flop(name: &str, indent: &str) -> String {
     format!(
-        "module {name} (\n{indent}input  logic clk_i,\n{indent}input  logic d_i,\n\
+        "module {name} (\n{indent}input  logic clk_i ,\n{indent}input  logic d_i   ,\n\
          {indent}output logic q_o\n);\n{indent}always_ff @(posedge clk_i) q_o = d_i;\nendmodule\n"
     )
 }

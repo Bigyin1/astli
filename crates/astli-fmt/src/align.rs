@@ -23,11 +23,14 @@
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Column {
     Direction,
+    /// End of a simple port type, before its packed dimensions.
+    PortType,
     /// Three marks per dimension: after '[', after ':', before ']'.
     Packed(usize),
     /// The column a rule numbered, left to right.
     At(usize),
     Semicolon,
+    PortComma,
     ClosingParen,
     /// A comment at the end of a line, after every other.
     Comment,
@@ -182,10 +185,9 @@ fn table(rows: &[&[Cell]], text: &Text, pads: &mut Vec<(usize, usize)>) {
     let mut row_pads = targets(rows, text.max_pad, true);
     // Keep the name column when combining the widest bounds costs too much.
     if rows.iter().zip(&row_pads).any(|(row, pads)| {
-        row.iter()
-            .zip(pads)
-            .any(|(cell, pad)| matches!(cell.index, Column::Packed(_)) && *pad > 0)
-            && !complete(row, fitting(row, pads, text))
+        row.iter().zip(pads).any(|(cell, pad)| {
+            matches!(cell.index, Column::PortType | Column::Packed(_)) && *pad > 0
+        }) && !complete(row, fitting(row, pads, text))
     }) {
         row_pads = targets(rows, text.max_pad, false);
     }
@@ -227,7 +229,7 @@ fn complete(row: &[Cell], cells: usize) -> bool {
     row[cells..].iter().all(|cell| {
         matches!(
             cell.index,
-            Column::Semicolon | Column::ClosingParen | Column::Comment
+            Column::Semicolon | Column::PortComma | Column::ClosingParen | Column::Comment
         )
     })
 }
@@ -328,10 +330,12 @@ fn targets(rows: &[&[Cell]], max_pad: usize, packed: bool) -> Vec<Vec<usize>> {
     let mut starts = vec![false; rows.len()];
     let mut row_pads: Vec<Vec<usize>> = rows.iter().map(|row| vec![0; row.len()]).collect();
     for index in indices {
-        if matches!(index, Column::Packed(n) if !packed || n % 3 == 2) {
+        let dimension = matches!(index, Column::PortType | Column::Packed(_));
+        if (!packed && dimension) || matches!(index, Column::Packed(n) if n % 3 == 2) {
             continue;
         }
-        let local = matches!(index, Column::Packed(_) | Column::Semicolon);
+        let terminator = matches!(index, Column::Semicolon | Column::PortComma);
+        let local = terminator || dimension;
         // The rows with a cell in the column, where it is, and where it ends.
         let ends: Vec<(usize, usize, usize)> = (rows.iter().zip(&shifts).enumerate())
             .filter_map(|(row_at, (row, shift))| {
@@ -349,13 +353,14 @@ fn targets(rows: &[&[Cell]], max_pad: usize, packed: bool) -> Vec<Vec<usize>> {
                         }
                         next.column
                     }
+                    Column::PortComma if row[0].index != Column::Direction => return None,
                     Column::ClosingParen if row[0].index != Column::At(0) => return None,
                     _ => row[at].column,
                 };
                 Some((row_at, at, end + space + shift))
             })
             .collect();
-        let limit = max_pad.saturating_sub(usize::from(index == Column::Semicolon));
+        let limit = max_pad.saturating_sub(usize::from(terminator));
         let mut from = 0;
         while from < ends.len() {
             // Where the run's cells end, and those of them with something in.
@@ -397,7 +402,7 @@ fn targets(rows: &[&[Cell]], max_pad: usize, packed: bool) -> Vec<Vec<usize>> {
             if !local {
                 starts[ends[from].0] |= from > 0;
             }
-            if index == Column::Semicolon && to - from > 1 && max_pad > 0 {
+            if terminator && max_pad > 0 && (index == Column::PortComma || to - from > 1) {
                 last += 1;
             }
             // A wholly empty column has no text to line up with. Padding

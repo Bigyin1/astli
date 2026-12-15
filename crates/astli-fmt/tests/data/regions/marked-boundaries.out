@@ -88,7 +88,7 @@ module continuation_rows #(
   Limit = 2
 ) (
   // > Inputs
-    input logic data_i,
+    input logic data_i ,
 
   enable_i
 );
@@ -106,12 +106,12 @@ module marked_explanation (
   // > Clocks
     // Both clocks come from the PLL.
     /* The bus clock is divided. */
-    input logic core_clk_i,
+    input logic core_clk_i ,
     // This clock also drives the peripheral.
-    input logic bus_clk_i,
+    input logic bus_clk_i  ,
   // > Resets
     // Reset is active low.
-    input logic rst_ni,
+    input logic rst_ni ,
 
   output logic busy_o
 );
