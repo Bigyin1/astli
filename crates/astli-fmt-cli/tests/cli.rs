@@ -20,6 +20,9 @@ fn style_prints_rules_and_a_config_without_reading_the_manifest() {
     for rule in [
         "lowRISC",
         "Named connections align",
+        "Leading commas",
+        ",.awvalid_i",
+        "Each packed dimension",
         "## Expressions",
         "// > Heading",
         "Nested comment regions are always enabled",
@@ -27,6 +30,7 @@ fn style_prints_rules_and_a_config_without_reading_the_manifest() {
         assert!(text.contains(rule), "style omits {rule:?}");
     }
     assert!(!text.contains("## Design"));
+    assert!(!text.contains("comment-regions"));
 }
 
 #[test]

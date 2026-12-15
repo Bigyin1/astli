@@ -478,7 +478,7 @@ were read, for lack of a rule. The `unformatted` example sums them over the
 corpus, which is how the next rule is chosen.
 
 `astli_fmt::comment_regions(&tree)` returns the byte ranges of the sections
-that `comment-regions` would indent or preserve. Each range starts at the
+that the formatter indents or preserves. Each range starts at the
 heading and ends just before the next boundary in the source. See the
 [formatter's rules for comment regions](formatter.md#style).
 

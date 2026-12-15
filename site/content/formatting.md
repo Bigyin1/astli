@@ -29,7 +29,6 @@ Project-wide formatting rules can be specified in the `[fmt]` table of your `ast
 width = 100   # Maximum line length in columns (default: 100)
 indent = 2    # Spaces per indentation level (default: 2)
 max-pad = 12  # Maximum padding spaces inserted to vertically align tokens (default: 12)
-comment-regions = false  # Format indentation-based folds under comment headings
 exclude = ["hw/vendor", "hw/legacy/**/*.sv"]  # Files to leave as they are (default: none)
 ```
 
@@ -39,7 +38,10 @@ A comment at the end of a line doesn't count towards `width`, so code that fits 
 
 ### Comment regions
 
-Set `comment-regions = true` and write a standalone `// > Heading` in
+Comment regions are always active. Remove the old `comment-regions` key
+from existing configurations before formatting.
+
+Write a standalone `// > Heading` in
 a module or interface. It groups ports or parameters in the header, or
 port, signal, or parameter declarations in the body. This includes ports
 declared with `input`, `output`, or `inout` below a non-ANSI header.
@@ -105,8 +107,26 @@ or the enclosing construct's boundary, ends its fold.
 An ordinary heading whose fold would include a skipped item
 uses the usual layout.
 
-Astli's language server supplies folding ranges for these sections when
-`comment-regions` is enabled. VS Code's built-in indentation folding
+Named instance ports and parameters accept the same headings. Sibling
+groups share columns across blank lines. Each parent has its own set of
+columns. The first inter-line comma determines the separator style for
+each list. In a comma-first list, place the heading above the comma.
+
+```systemverilog
+bridge u_bridge (
+   .clk_i (clk)
+  // AXI
+    // AW
+      ,.awvalid_i (valid  )
+      ,.awaddr_i  (address)
+    // W
+      ,.wdata_i   (data   )
+  ,.irq_o (irq)
+);
+```
+
+Astli's language server supplies folding ranges for these sections.
+VS Code's built-in indentation folding
 also recognizes the formatted sections with `editor.foldingStrategy`
 set to `"indentation"`.
 
@@ -131,17 +151,17 @@ Consecutive declarations and statements of one kind are aligned in columns:
 
 | Element | Alignment Anchor |
 | :--- | :--- |
-| Signal declarations | Variable name |
+| Signal declarations | Name, packed bounds per dimension, and semicolon for declarations without an initializer |
 | Port lists | Direction (`input`/`output`), data type, port name, and a default's `=` |
 | Parameter lists | Parameter keyword, data type, parameter name, and `=` operator |
 | Assignments (`assign`, `<=`, `=`) | Assignment operator |
-| Named instantiations (`.name(...)`) | Opening parenthesis `(` |
+| Named instantiations (`.name(...)`) | Opening `(` and single-line closing `)` |
 | Trailing comments | Comment marker `//` |
 
 ```systemverilog
-logic        valid_q;
-logic [7:0]  data_q;
-int unsigned count;
+logic        valid_q ;
+logic [7:0]  data_q  ;
+int unsigned count   ;
 
 assign ready_o = ~full;
 assign data_o  = data_q; // registered output
@@ -149,7 +169,7 @@ assign data_o  = data_q; // registered output
 
 ### Grouping and breaking alignment runs
 
-A blank line ends a run of aligned lines, so groups separated by one are aligned on their own:
+Outside sibling regions, a blank line ends an alignment run.
 
 === "Input"
 
@@ -172,13 +192,13 @@ A blank line ends a run of aligned lines, so groups separated by one are aligned
 A comment on a line of its own doesn't end the run:
 
 ```systemverilog
-logic        a;
-logic [7:0]  data_q;
+logic        a       ;
+logic [7:0]  data_q  ;
 // Status counter
-int unsigned counter;
+int unsigned counter ;
 ```
 
-A run also ends where the kind of line changes (from declarations to `assign`s, say), where the operator changes (`=` to `<=`), and where aligning would need more than `max-pad`.
+A change from declarations to `assign` statements or padding beyond `max-pad` starts a new run. Assignments under adjacent `if` and `else` branches can share a column for `=` and `<=`.
 
 ## Disabling formatting (`(* astli_fmt_skip *)`)
 

@@ -297,6 +297,34 @@ mod tests {
     }
 
     #[test]
+    fn narrow_tables_keep_region_indentation_and_leading_commas() {
+        let source = "module m;
+  // Flags
+    logic [15:0] flag;
+    logic [0:11] value;
+  // Counters
+    logic [W-1:0] ctrl;
+    logic [5:0] valid;
+  child i (
+     .i(in)
+    ,.out(long_output)
+    ,.unused_o()
+  );
+endmodule
+";
+        let options = Options {
+            width: 28,
+            indent: 4,
+            ..Options::default()
+        };
+        let result = format_with(source, options);
+        assert!(result.lines().all(|line| line.len() <= options.width));
+        assert!(result.contains("        logic [ 0:11] value;"));
+        assert!(result.contains("        logic [  5:0] valid;"));
+        assert!(result.contains("         .i (in)\n        ,.out (long_output)"));
+    }
+
+    #[test]
     fn max_pad_limits_how_far_a_column_lines_up() {
         let source = "module m;\nlogic a;\nlogic [31:0] b;\nlogic [3:0] c;\nendmodule\n";
         let pad = |max_pad| {

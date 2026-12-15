@@ -353,8 +353,8 @@ group's last line. A comment between two items of one group heads nothing,
 so a fold never cuts a group the formatter keeps whole. One closed by a
 token of its own at the start of its last line, `endmodule`, `end`, `)`,
 ends at that token; for a client that folds whole lines only, on the line
-before it, so the closer stays in view. When the file's package enables
-`comment-regions` in `[fmt]`, the formatter's regions also fold. They take
+before it, so the closer stays in view. For files included in formatting,
+the formatter's nested declaration and connection regions also fold. They take
 precedence over a blank-line group that starts on the same line or crosses
 one of their boundaries.
 

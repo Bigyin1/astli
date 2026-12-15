@@ -14,10 +14,10 @@ The target is
 [lowRISC's style guide](https://github.com/lowRISC/style-guides/blob/master/VerilogCodingStyle.md),
 which PULP follows too.
 
-- **Comment regions add one indentation level when `comment-regions` is
-  enabled.** A standalone `// > Heading` before a declaration groups
+- **Comment regions always add one indentation level.**
+  A standalone `// > Heading` before a declaration groups
   sibling ports or parameters in a module or interface header, or port,
-  signal, or parameter declarations in its body. In a list, put the heading
+  signal, or parameter declarations in its body. In a header list, put the heading
   after the separating comma, including a leading comma in a preprocessor
   branch. The relative indentation of headings sets the nesting. A heading
   at or left of an open heading ends its region. A change of declaration
@@ -35,14 +35,16 @@ which PULP follows too.
   the boundary of the enclosing construct. Tabs in the input use
   eight-column tab stops. An ordinary heading whose fold would include a
   skipped item uses the usual layout.
-  An empty line starts a new alignment table, and a heading alone lets the
-  table continue.
+  Named connections in instances also support both kinds of headings.
+  Put a heading above the leading comma when using comma-first style.
+  Sibling groups share columns across blank lines. Nested groups have
+  their own columns, so an AXI channel never pushes an APB channel to
+  the right when the buses have separate parent headings.
 - **Branching directives sit at column 0**, nested or not: `` `ifdef ``,
   `` `ifndef ``, `` `elsif ``, `` `else ``, `` `endif ``. A branch's contents
-  are indented as if the directives were absent. What follows a conditional
-  starts a line of its own, but a comma, which follows the `` `endif `` as
-  it would an entry; a branch that opens with a comma starts its first
-  entry's line with it, unless the comma was written on a line of its own.
+  are indented as if the directives were absent. The next entry after a
+  conditional starts a new line. A leading comma in an instance stays
+  with its connection inside the same branch.
   Every other directive, and every macro call, is indented like code.
 - **A verbatim run moves as a block.** Its first line takes the indentation of
   where it stands, and every later line shifts by as much, stopping at column
@@ -52,12 +54,43 @@ which PULP follows too.
   pass would read it as aligned under the first line and move it with that.
   A line that starts inside a token (a string, a block comment) or inside a
   `` `define ``'s body stays where it is; one its formals continue on moves.
-- **Named connections align**, ports and parameters alike: every `(` in the
-  column after the longest name, nothing inside the parentheses. A `.name`
-  without parentheses stays in the table with nothing to pad.
-- **Declaration names align** within a run of consecutive declarations; any
-  other item ends the run. Initialisers are not aligned. A space goes around
-  packed dimensions, and none between dimensions or before unpacked ones.
+- **Named connections align** on both parentheses, separately for parameters
+  and ports. Leave at least one space before `(`. Pad one-line values on the
+  right, including empty connections. A multiline expression keeps its own
+  closing parenthesis. Shorthand `.name` and `.*` keep their spelling.
+- **Leading commas** stay against the dot, with one space in place of
+  the first missing comma. The first separator between lines sets the
+  style for each list. A compact list uses trailing commas when expanded.
+  Comments and conditional branches keep their token order.
+
+  ```systemverilog
+  bridge u_bridge (
+     .clk_i (clk)
+    // AXI
+      // AW
+        ,.awvalid_i (valid  )
+        ,.awaddr_i  (address)
+      // W
+        ,.wdata_i   (data   )
+    ,.irq_o (irq)
+  );
+  ```
+
+- **Declaration names align** within a run and across sibling signal groups.
+  Each group aligns its own packed bounds and uninitialized declarations'
+  semicolons. Each packed dimension has separate columns. Unpacked
+  dimensions stay against the name. Standalone macro calls can separate
+  rows without breaking alignment. Macros are measured as written.
+
+  ```systemverilog
+  // Storage
+    logic [ 3:0][  7:0] a       ;
+    logic [15:0][127:0] matrix  ;
+    logic [ 7:0]        fifo[N] ;
+  ```
+
+  If space runs out, drop padding before closing parentheses or semicolons
+  first, then inside ranges. Split a table where names no longer fit.
 - **Assignments align** on their operator within a run of `assign`s, of
   `force`s, or of statements with one operator. The corpus aligns 64% of
   `<=` runs but 23% of `assign` runs; we align both, as we do declarations.
@@ -97,7 +130,7 @@ which PULP follows too.
   a module's, interface's or program's ports and parameters, a function's,
   task's, covergroup's, property's, sequence's or checker's arguments, a
   class's parameters, and a modport's ports, laid out as a block's items
-  are. A blank line between entries is kept and ends the run, and so does a
+  are. A blank line outside sibling groups ends the run, and so does a
   modport's subroutine. A module's lists always break; any other stays on
   its line if it fits, where a table of one row pads nothing.
 - **An `enum`, `struct` or `union` has one entry per line**, as 1253 enums
@@ -218,8 +251,8 @@ We take the second, and the first only where the second cannot fit.
   it was read.
 - **Alignment comes after line breaking** ([D4](plan.md#4-decisions)), after
   gofmt's `text/tabwriter`. A rule marks the ends of cells with `Doc::Cell`,
-  numbering their columns left to right, and the rows that align together
-  with `Doc::Table`; the printer notes where each cell landed, and
+  uses `Doc::Mark` for bounds and punctuation, and groups rows using
+  `Doc::Table`. The printer records the heading and parent for each cell, and
   `align.rs` pads. A comment that ends its line is a row's last column,
   `Column::Comment` after every numbered one: the printer notes it where it
   prints a `Doc::Trailing`, so no rule writes it. This needs alignable
